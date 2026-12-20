@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>splatfast</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb6c9; font: 13px/1.45 system-ui, sans-serif; color: #e8ecef; }
+  canvas { display: block; }
+  .panel { position: absolute; padding: 8px 12px; border-radius: 6px; background: rgba(18, 22, 26, .74); }
+  #left { top: 10px; left: 10px; width: 360px; max-height: calc(100% - 80px); overflow: auto; }
+  #left h1 { margin: 0 0 6px; font-size: 15px; }
+  #search { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  #search input, #search #sight { flex: 1 1 100%; box-sizing: border-box; min-width: 0; }
+  input, select, button { font: inherit; background: #263039; color: #e8ecef; border: 1px solid #44525e; border-radius: 4px; padding: 3px 6px; }
+  #rules { margin-bottom: 6px; }
+  #rules summary { cursor: pointer; }
+  #rules label { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  #rules input[type=range] { flex: 1; padding: 0; }
+  #rules output { width: 2.4em; text-align: right; font-variant-numeric: tabular-nums; }
+  #rules button:disabled { opacity: .5; }
+  .tile { margin-top: 6px; padding-top: 6px; border-top: 1px solid #3a4650; }
+  .dim { color: #a9b3bb; }
+  #status { color: #ffd27a; }
+  .step { padding-left: 1.2em; text-indent: -1.2em; }
+  .step.bad { color: #ff9a8a; }
+  #stats { top: 10px; right: 10px; text-align: right; font-variant-numeric: tabular-nums; pointer-events: none; }
+  #help { bottom: 10px; left: 10px; right: 10px; text-align: center; color: #c9d1d7; pointer-events: none; }
+  #help a { pointer-events: auto; color: #9fc6ff; }
+  #menu { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+  #menu[hidden], #menu [hidden] { display: none; }
+  #menu button { text-align: left; cursor: pointer; }
+  #menu a { color: #9fc6ff; padding: 3px 7px; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="left" class="panel">
+  <h1 id="title">splatfast</h1>
+  <form id="search">
+    <select id="sight" title="landmarks already loaded and looked at"></select>
+    <input id="q" list="presets" placeholder="landmark, US address, or lat,lon" autocomplete="off">
+    <datalist id="presets"></datalist>
+    <select id="size" title="tile size"></select>
+    <select id="detail" title="LiDAR returns per m² to read">
+      <option value="low">low detail (8/m²)</option><option value="medium">medium (25/m²)</option>
+      <option value="high">high (70/m²)</option><option value="max">max (all)</option>
+    </select>
+    <select id="imagery" title="ground imagery">
+      <option value="auto">NAIP, else Esri</option><option value="naip">NAIP only</option><option value="esri">Esri World Imagery</option>
+    </select>
+    <button>Go</button>
+  </form>
+  <details id="rules">
+    <summary>splat rules <span id="rules-changed" class="dim"></span></summary>
+    <label title="3 m columns whose returns, with their neighbors', lie on one steep plane get opaque, overlapping splats along that plane"><input type="checkbox" name="sheets"> solid sheets (signs, facades)</label>
+    <label title="1 - smallest / middle eigenvalue of the returns around a column; higher catches fewer trees">sheet flatness <input type="range" name="sheetFlat" min="0.6" max="0.95" step="0.05"><output></output></label>
+    <label title="sheets' color, from the imagery's to near white">sheet whitening <input type="range" name="sheetTint" min="0" max="1" step="0.1"><output></output></label>
+    <label title="opacity of a splat from the fewest returns">opacity floor <input type="range" name="minAlpha" min="0.1" max="0.9" step="0.05"><output></output></label>
+    <label title="splats well under their column's top (under canopy, lower parts of signs) get this much darker">darken under tops <input type="range" name="shadeUnder" min="0" max="0.8" step="0.05"><output></output></label>
+    <label title="steep splats get this much darker">darken steep surfaces <input type="range" name="shadeSteep" min="0" max="0.6" step="0.05"><output></output></label>
+    <label title="use every overlapping survey's returns everywhere, not only where the main one has gaps or misses something tall; surveys of different years may double trees"><input type="checkbox" name="merge"> merge all surveys</label>
+    <div><button type="button" id="rules-apply">apply and save</button> <button type="button" id="rules-reset">defaults</button></div>
+  </details>
+  <div id="status">loading three.js and the Spark splat renderer (about 3 MB, from CDNs)…</div>
+  <div id="tiles"></div>
+</div>
+<div id="stats" class="panel"></div>
+<div id="menu" class="panel" hidden>
+  <div id="menu-where" class="dim" data-spot></div>
+  <button data-act="spot" data-spot>Copy link to this spot</button>
+  <button data-act="view">Copy link to this view</button>
+  <button data-act="coords" data-spot>Copy coordinates</button>
+  <a id="menu-map" target="_blank" rel="noopener" data-spot>Open in Google Maps</a>
+</div>
+<div id="help" class="panel">
+  drag: orbit · right-drag: pan · wheel: zoom · double-click: orbit there · W A S D: move and strafe · ←/→: turn ·
+  E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·
+  LiDAR: USGS 3DEP · imagery: USDA NAIP / Esri · map: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · <a href="#" id="clear-cache">clear cache</a>
+</div>
+<script type="module" src="app.js"
+  onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'"></script>
+</body>
+</html>

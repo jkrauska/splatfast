@@ -1,0 +1,16 @@
+{
+  "name": "splatfast",
+  "version": "0.2.0",
+  "description": "Gaussian-splat 3D scenes of any US place, built in the browser from public LiDAR and aerial imagery",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test tests/",
+    "browse": "node tools/browse.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

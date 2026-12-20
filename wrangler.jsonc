@@ -1,0 +1,12 @@
+// Cloudflare Worker serving web/ as static files: deployed on every push to main, or `npm run deploy`.
+{
+  "name": "splatfast",
+  "account_id": "5bede52cc8421e6faea32c19b2ffb59a",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./web" },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "splatfast.com", "custom_domain": true },
+    { "pattern": "www.splatfast.com", "custom_domain": true }
+  ]
+}

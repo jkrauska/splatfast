@@ -1,0 +1,75 @@
+# splatfast
+
+Gaussian-splat 3D scenes of any US place, built entirely in the browser from public data:
+
+- **LiDAR**: USGS 3DEP, read by bounding box from the Entwine (EPT) copy on `s3://usgs-lidar-public`
+- **Imagery**: USDA NAIP COGs on Microsoft Planetary Computer (newest year covering the tile), else Esri World Imagery
+- **Places**: presets, `lat,lon`, or any name via OpenStreetMap Nominatim
+
+There is no backend. Everything is static files; any static host works. It is live at
+[splatfast.com](https://splatfast.com) as a Cloudflare Worker with static assets (`wrangler.jsonc`): every push
+to `main` runs the tests and deploys `web/` (`.github/workflows/deploy.yml`); `npm run deploy` does it by hand.
+
+```bash
+npm start            # http://127.0.0.1:8000/
+npm test             # fitting math, in node
+npm install && npm run browse -- gateway-arch --view=-250,40,120,0,90,0 --interact
+```
+
+`npm run browse` loads a place in headless Chrome, using your installed Google Chrome. It prints each tile's
+steps as they finish and the HUD stats, saves screenshots to `shots/` (flagging blank frames), and with
+`--interact` checks WASD, the ground clamp and clicking a neighbor tile. The full set of options is at the
+top of `tools/browse.mjs`. It exits nonzero if anything fails.
+
+URL parameters: `?q=gateway-arch` (a preset, a place name, or `lat,lon`), `&size=1000` (tile side, m),
+`&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|naip|esri`.
+The URL keeps the camera and the loaded tiles, so a view can be shared.
+
+## Controls
+
+Drag to orbit, right-drag to pan, wheel to zoom, double-click to orbit around a point. W A S D move and
+strafe, ←/→ turn, E/Space and Q/C go up and down, Shift is faster. The camera never goes below 1.7 m
+above the ground. Click a gray square to load that neighboring tile (up to 9; the farthest is dropped).
+Right-click the ground to share a link to that spot, which reopens centered there from the same angle, or to
+the current view. You can also copy its coordinates or open it in Google Maps.
+The top right shows fps, splats drawn this frame, splats in view and loaded.
+Gray squares show OpenStreetMap for where they are.
+
+"splat rules" in the left panel tunes how LiDAR becomes splats; "apply and save" keeps the settings in this
+browser (not in shared links) and reloads in place:
+- **solid sheets:** steep, flat surfaces with few returns, like the Hollywood Sign's letters, get opaque
+  splats along their plane. "sheet flatness" trades catching more of them against catching some trees.
+- **sheet whitening:** sheets' color goes from the aerial photo's (which sees the ground under a vertical
+  face) toward white.
+- **opacity floor, darken under tops, darken steep surfaces:** how see-through sparse splats are, and how much
+  darker splats under a canopy or on steep faces get.
+- **merge all surveys:** use every overlapping survey's returns, not just to fill gaps; surveys of different
+  years can double trees.
+
+## How it works
+
+A tile is split into 250 m chunks. Each chunk reads its LiDAR with an 8 m margin, so ground and roof
+edges match its neighbors'. LAZ is decoded in workers with laz-perf. EPT files are kept in Cache Storage. So are fitted chunks and each tile's
+imagery (as WebP), keyed by a hash of the code that makes them, so a place loaded before comes back without decoding
+or fitting anything; "clear cache" empties all three.
+Chunks finish from the center outward.
+
+- **Surveys**: each chunk uses the densest survey over it (or the newest, if within 20%). Older surveys,
+  up to 10 years older, fill columns it left empty and add tall structures it missed (the Gateway Arch's legs).
+- **Ground**: the mean ground return per 1 m cell becomes a terrain mesh painted with the imagery.
+  Ground under canopy is drawn as soil.
+- **Above ground**: one Gaussian per occupied voxel. The voxel size comes from point density, about
+  0.3 m at 100 returns/m². The returns' mean and covariance give each splat's center, shape and tilt.
+  Sparse voxels retry at 2× and 4× the size. Color comes from the imagery above each splat, darkened
+  under overhangs.
+- **Walls**: walls are curtains of splats hung under the edges of flat roofs, because airborne LiDAR barely sees walls.
+- **Rendering**: [Spark](https://sparkjs.dev) draws the splats, with level of detail capped at 1.5M
+  splats per frame on a desktop.
+
+This is a geometric fit, not a trained 3DGS model: there is only one top-down image to fit against.
+
+## Coverage notes
+
+3DEP's EPT copy has no data over Mount Rushmore. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
+are sparse. Canada's NRCan point clouds (`s3://canelevation-lidar-point-clouds`, COPC, CORS-enabled)
+aren't supported yet.

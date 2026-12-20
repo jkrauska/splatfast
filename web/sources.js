@@ -1,0 +1,161 @@
+/* Where the data comes from: USGS 3DEP LiDAR as Entwine Point Tiles (EPT) on s3://usgs-lidar-public,
+ * found through Hobu's boundary index, and places through OpenStreetMap's geocoder. */
+
+const INDEX_URL = 'https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson';
+const CACHE = 'splatfast-ept-v1';
+const R = 6378137;
+
+export const mercator = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+export const lonLat = (X, Y) => [X / R * 180 / Math.PI, (2 * Math.atan(Math.exp(Y / R)) - Math.PI / 2) * 180 / Math.PI];
+
+/** Response for url from Cache Storage, else the network (then cached); refetched after maxAge ms if given.
+ *  onBytes(n) reports a download's progress. */
+export async function cachedFetch(url, maxAge = Infinity, onBytes) {
+  let cache = null;
+  try {
+    cache = await caches.open(CACHE);
+    const hit = await cache.match(url);
+    if (hit && Date.now() - +(hit.headers.get('x-fetched') || 0) < maxAge) return hit;
+  } catch {}
+  const {body, type} = await fetchRetry(url, async res =>
+    ({body: onBytes ? await readAll(res, onBytes) : await res.arrayBuffer(), type: res.headers.get('content-type') || ''}));
+  const stamped = new Response(body, {headers: {'content-type': type, 'x-fetched': String(Date.now())}});
+  if (cache) await cache.put(url, stamped.clone()).catch(() => {});
+  return stamped;
+}
+
+// a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those
+const RETRY_MS = [500, 2000, 5000];
+async function fetchRetry(url, read) {
+  for (let i = 0; ; i++) {
+    let res = null;
+    try {
+      res = await fetch(url);
+      if (res.ok) return await read(res);
+    } catch (err) {  // network error, on the request or while reading the body
+      if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`);
+    }
+    if (res && !res.ok && (i === RETRY_MS.length || res.status < 500 && res.status !== 429)) throw new Error(`${res.status} fetching ${url}`);
+    await new Promise(r => setTimeout(r, RETRY_MS[i]));
+  }
+}
+
+async function readAll(res, onBytes) {
+  const reader = res.body.getReader(), parts = [];
+  let n = 0;
+  for (let r; !(r = await reader.read()).done;) {
+    parts.push(r.value);
+    onBytes(n += r.value.length);
+  }
+  return new Blob(parts);
+}
+
+export const projectYear = name => Math.max(0,
+  ...[...name.matchAll(/(?<!\d)(20\d\d|19\d\d)(?!\d)/g)].map(m => +m[1]),
+  ...[...name.matchAll(/_[BCD](\d\d)$/g)].map(m => 2000 + +m[1]));
+
+let index = null;
+/** USGS EPT projects: name, ept.json url, lon/lat bbox and footprint polygons. Cached for a week. */
+export function eptIndex(onBytes) {
+  index ??= (async () => {
+    const fc = await (await cachedFetch(INDEX_URL, 7 * 86400e3, onBytes)).json();
+    return fc.features.map(f => {
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      let b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const p of polys) for (const [x, y] of p[0]) b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
+      return {name: f.properties.name, url: f.properties.url, bbox: b, polys};
+    });
+  })();
+  return index;
+}
+
+const inRing = (x, y, ring) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+
+/** Does a project's footprint touch a lon/lat box? (Checked on a 5 x 5 sample of the box, plus footprint vertices.) */
+export function touches(p, b) {
+  if (p.bbox[0] > b[2] || p.bbox[2] < b[0] || p.bbox[1] > b[3] || p.bbox[3] < b[1]) return false;
+  for (const poly of p.polys) {
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+      if (inRing(b[0] + i / 4 * (b[2] - b[0]), b[1] + j / 4 * (b[3] - b[1]), poly[0])) return true;
+    }
+    if (poly[0].some(([x, y]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) return true;
+  }
+  return false;
+}
+
+const opened = new Map();
+export class Ept {
+  static open(name, url) {
+    if (!opened.has(url)) opened.set(url, (async () => {
+      const e = new Ept();
+      e.name = name; e.url = url; e.base = url.replace(/ept\.json$/, ''); e.year = projectYear(name);
+      const info = await (await cachedFetch(url)).json();
+      e.bounds = info.bounds;
+      if (info.srs?.horizontal && info.srs.horizontal !== '3857') throw new Error(`${name}: EPSG:${info.srs.horizontal}, not Web Mercator`);
+      e.hier = new Map();
+      return e;
+    })());
+    return opened.get(url);
+  }
+
+  /** Octree nodes overlapping a Web Mercator box [X0, Y0, X1, Y1]: key, depth, point count and the node's box.
+   *  onFile() is called as each hierarchy file arrives. */
+  async nodes([X0, Y0, X1, Y1], onFile = () => {}) {
+    const b = this.bounds, side = b[3] - b[0], out = [];
+    const walk = async key => {
+      if (!this.hier.has(key)) this.hier.set(key, cachedFetch(`${this.base}ept-hierarchy/${key}.json`).then(r => r.json()));
+      const h = await this.hier.get(key), deeper = [];
+      onFile();
+      for (const [k, n] of Object.entries(h)) {
+        const [d, x, y] = k.split('-').map(Number), sz = side / 2 ** d;
+        const nb = [b[0] + x * sz, b[1] + y * sz, b[0] + (x + 1) * sz, b[1] + (y + 1) * sz];
+        if (nb[2] <= X0 || nb[0] >= X1 || nb[3] <= Y0 || nb[1] >= Y1) continue;
+        if (n === -1) { if (k !== key) deeper.push(walk(k)); }
+        else if (n > 0) out.push({key: k, d, n, box: nb});
+      }
+      await Promise.all(deeper);
+    };
+    await walk('0-0-0-0');
+    return out;
+  }
+
+  nodeUrl(key) { return `${this.base}ept-data/${key}.laz`; }
+}
+
+/** Projects with returns in a Web Mercator box: [{ept, nodes}]. log: {step, note, warn}(text) for the tile's log. */
+export async function lidarFor(box, log) {
+  const [w, s] = lonLat(box[0], box[1]), [e, n] = lonLat(box[2], box[3]);
+  if (!index) log.step('USGS 3DEP survey index (GitHub, cached for a week)');
+  const all = await eptIndex(got => log.note(`USGS 3DEP survey index: ${(got / 1e6).toFixed(1)} MB downloaded`));
+  const cands = all.filter(p => touches(p, [w, s, e, n]));
+  const what = `${cands.length} USGS ${cands.length === 1 ? 'survey covers' : 'surveys cover'} the tile: reading octree indexes`;
+  let files = 0;
+  log.step(cands.length ? what : null);
+  const found = await Promise.all(cands.map(async p => {
+    try {
+      const ept = await Ept.open(p.name, p.url);
+      return {ept, nodes: await ept.nodes(box, () => log.note(`${what} (${++files} files)`))};
+    } catch (err) {
+      console.warn(p.name, err);
+      log.warn(`skipped ${p.name}: ${err.message || err}`);
+      return null;
+    }
+  }));
+  log.step(null);
+  return found.filter(f => f && f.nodes.length);
+}
+
+/** Label and lat/lon for free text, via OpenStreetMap Nominatim. */
+export async function geocode(q) {
+  const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({q, format: 'jsonv2', limit: 1})}`;
+  const hits = await (await fetch(url)).json();
+  if (!hits.length) throw new Error(`no place found for “${q}”`);
+  return {label: hits[0].name || hits[0].display_name.split(',')[0], lat: +hits[0].lat, lon: +hits[0].lon};
+}
