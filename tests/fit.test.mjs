@@ -127,14 +127,16 @@ test('a bridge over water hangs no walls, under its deck or off its cables', () 
   assert.equal(r.nWall, 0);
 });
 
-test('solid sheets: a sparse vertical sign gets opaque splats along its face, a tree beside it none', () => {
+test('solid sheets: a sparse vertical sign gets opaque splats along its face, its gaps stay open, a tree beside it gets none', () => {
   const C = 100, M = 8, R = 1, cx = 0, cz = 0, half = C / 2 + M;
   let seed = 5;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
   const x = [], y = [], z = [], cls = [], add = (px, py, pz, c) => { x.push(px); y.push(py); z.push(pz); cls.push(c); };
   for (let i = 0; i < (2 * half) ** 2 * 4; i++) add(-half + rnd() * 2 * half, 100, -half + rnd() * 2 * half, 2);
-  // a 20 m wide, 14 m tall sign facing south from 3 m up, hit 2.5 times per m² as overhead scans hit faces
-  for (let i = 0; i < 20 * 14 * 2.5; i++) add(-10 + rnd() * 20, 103 + rnd() * 14, 0.15 * (rnd() - 0.5), 1);
+  // a sign facing south from 3 m up: two 8 m wide, 14 m tall letters 4 m apart, hit 2.5 times per m² as
+  // overhead scans hit faces
+  let signReturns = 0;
+  for (const x0 of [-10, 2]) for (let i = 0; i < 8 * 14 * 2.5; i++, signReturns++) add(x0 + rnd() * 8, 103 + rnd() * 14, 0.15 * (rnd() - 0.5), 1);
   // a 10 m tree crown at (30, 20)
   for (let i = 0; i < 800; i++) {
     const [a, b, c] = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5].map(v => v * 10);
@@ -143,19 +145,19 @@ test('solid sheets: a sparse vertical sign gets opaque splats along its face, a 
   const part = () => ({tag: 0, x: Float32Array.from(x), y: Float32Array.from(y), z: Float32Array.from(z), cls: Uint8Array.from(cls)});
   assert.equal(F.fitChunk({parts: [part()], cx, cz, C, M, R, V: 0.7, img: null}).nSheet, 0);
   const r = F.fitChunk({parts: [part()], cx, cz, C, M, R, V: 0.7, img: null, rules: {sheets: true}});
-  let onSign = 0, sheetsOnSign = 0;
-  for (let i = 0; i < r.nVox; i++) {
-    const s = unpack(r.packed, i), sign = Math.abs(s.pos[0]) < 11 && Math.abs(s.pos[2]) < 1.5, sheet = s.rgba[3] === 235;
-    if (sheet) assert.ok(sign, `sheet splat off the sign at ${s.pos}`);
-    if (!sign) continue;
-    onSign++;
-    if (!sheet) continue;
-    sheetsOnSign++;
+  assert.equal(r.count, r.nVox + r.nWall + r.nSheet);
+  assert.ok(r.nSheet > 0.8 * signReturns, `${r.nSheet} of ${signReturns} sign returns on the sheet`);
+  for (let i = r.nVox + r.nWall; i < r.count; i++) {
+    const s = unpack(r.packed, i), ax = Math.abs(s.pos[0]);
+    assert.ok(ax < 10.1 && Math.abs(s.pos[2]) < 0.2, `sheet splat off the sign at ${s.pos}`);
+    assert.ok(ax > 1.9, `sheet splat in the gap between the letters at ${s.pos}`);
     assert.ok(Math.abs(rotate(s.quat, [1, 0, 0])[2]) > 0.95, 'thin across the face');
-    assert.ok(Math.min(s.scale[1], s.scale[2]) > 0.25, `wide along it: ${s.scale}`);
+    assert.ok(s.scale[1] > 0.15 && s.scale[1] < 0.6 && s.scale[2] < 0.6, `about the returns' spacing along it: ${s.scale}`);
+    assert.equal(s.rgba[3], 235);
   }
-  assert.equal(r.nSheet, sheetsOnSign);
-  assert.ok(sheetsOnSign > 0.8 * onSign, `${sheetsOnSign} of ${onSign} sign voxels are sheets`);
+  let voxOnSign = 0;
+  for (let i = 0; i < r.nVox; i++) { const s = unpack(r.packed, i); if (Math.abs(s.pos[0]) < 11 && Math.abs(s.pos[2]) < 1.5) voxOnSign++; }
+  assert.ok(voxOnSign < 0.1 * r.nSheet, `${voxOnSign} voxel splats left on the sign`);
 });
 
 test('a second survey fills the main one\'s gaps and adds what it missed up high, nothing else', () => {

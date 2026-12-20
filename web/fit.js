@@ -23,7 +23,8 @@ const UNDER = 0.25;  // share of a cell's returns from well below its top, above
 const SHEET_COL = 3;  // m: columns tested for being a sheet...
 const SHEET_HAG = 2;  // m: ...by the returns this far above the ground or more in them and their 8 neighbors,
 const SHEET_MIN = 10;  // at least this many in the column itself,
-const SHEET_UP = 0.3;  // lying on a plane whose normal is this close to level or closer
+const SHEET_UP = 0.3;  // lying on a plane whose normal is this close to level or closer;
+const SHEET_NEAR = 1;  // m: a sheet column's returns this close to the plane are the sheet's
 
 // choices the viewer offers as settings; the defaults are the tuned behavior
 const RULES = {
@@ -269,8 +270,8 @@ function voxelMoments(u, h, w, sel, C, V, minPts, levels = 3) {
 
 /** Sheets: SHEET_COL columns (NS across) where the returns, at any height, in the column and its 8
  *  neighbors lie close to one steep plane, like a sign's face or a facade. A column alone can't tell:
- *  one through a tree crown's edge is a thin slice of it. Per column the plane's eigenvectors (eig3's V,
- *  column 0 the normal), or null. */
+ *  one through a tree crown's edge is a thin slice of it. Per column the plane, {V: eigenvectors (eig3's,
+ *  column 0 the normal), mu: a point on it (u, h, w)}, or null. */
 function sheetColumns(u, h, w, sel, NS, flat) {
   const acc = new Float64Array(NS * NS * 10);
   for (const i of sel) {
@@ -287,7 +288,26 @@ function sheetColumns(u, h, w, sel, NS, flat) {
       for (let t = 0, o = 10 * (rr * NS + cc); t < 10; t++) s[t] += acc[o + t];
     const n = s[0], mu = s[1] / n, mh = s[2] / n, mw = s[3] / n, E9 = new Float64Array(9);
     eig3(s[4] / n - mu * mu, s[5] / n - mu * mh, s[6] / n - mu * mw, s[7] / n - mh * mh, s[8] / n - mh * mw, s[9] / n - mw * mw, ev, E9);
-    if (1 - ev[0] / Math.max(ev[1], 1e-9) > flat && Math.abs(E9[3]) < SHEET_UP) rot[r * NS + c] = E9;
+    if (1 - ev[0] / Math.max(ev[1], 1e-9) > flat && Math.abs(E9[3]) < SHEET_UP) rot[r * NS + c] = {V: E9, mu: [mu, mh, mw]};
+  }
+  // a column whose own returns lie on a neighbor's sheet joins it: its window may have taken in something
+  // else, like the scaffolding behind a letter or the bend in a row of them
+  for (let pass = 0; pass < 3; pass++) {
+    const join = [];
+    for (let r = 0; r < NS; r++) for (let c = 0; c < NS; c++) {
+      const k = r * NS + c, o = 10 * k, n = acc[o];
+      if (rot[k] || n < SHEET_MIN) continue;
+      for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const rr = r + dr, cc = c + dc, p = rr >= 0 && cc >= 0 && rr < NS && cc < NS && rot[rr * NS + cc];
+        if (!p) continue;
+        const [a, b, d] = [p.V[0], p.V[3], p.V[6]], off = a * p.mu[0] + b * p.mu[1] + d * p.mu[2];
+        const m1 = (a * acc[o + 1] + b * acc[o + 2] + d * acc[o + 3]) / n;
+        const m2 = (a * a * acc[o + 4] + 2 * a * b * acc[o + 5] + 2 * a * d * acc[o + 6] + b * b * acc[o + 7] + 2 * b * d * acc[o + 8] + d * d * acc[o + 9]) / n;
+        if (m2 - 2 * off * m1 + off * off < (SHEET_NEAR / 2) ** 2) { join.push(k, p); break; }  // mean square distance to the plane
+      }
+    }
+    if (!join.length) break;
+    for (let t = 0; t < join.length; t += 2) rot[join[t]] = join[t + 1];
   }
   return rot;
 }
@@ -367,9 +387,32 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
   for (let i = 0, t = 0; i < n; i++) if (pick[i]) sel[t++] = i;
   const h0 = Math.floor(ymin), u = new Float32Array(n), w = new Float32Array(n), hh = new Float32Array(n);
   for (const i of sel) { u[i] = lx[i] + C / 2; w[i] = lz[i] + C / 2; hh[i] = y[i] - h0; }
-  const vox = nsel ? voxelMoments(u, hh, w, sel, C, V, minPts) : {cnt: []};
-  const nVox = vox.cnt.length, NS = Math.ceil(C / SHEET_COL);
-  const sheet = ru.sheets && nsel ? sheetColumns(u, hh, w, sel.filter(i => y[i] - dtm[cell[i]] >= SHEET_HAG), NS, ru.sheetFlat) : null;
+
+  // sheets: a return on a sheet column's plane gets a splat of its own along the plane, as wide as the
+  // spacing of the sheet's returns, so gaps in a sign (between letters, inside an O) stay open
+  const NS = Math.ceil(C / SHEET_COL), sheet = ru.sheets && nsel ? sheetColumns(u, hh, w, sel.filter(i => y[i] - dtm[cell[i]] >= SHEET_HAG), NS, ru.sheetFlat) : null;
+  let vsel = sel;
+  const onSheet = [], sheetD = [], colAcc = new Float64Array(3 * NS * NS);  // per column: returns, sum and sum of squares of h
+  if (sheet) {
+    const rest = [];
+    for (const i of sel) {
+      const kc = Math.min(NS - 1, Math.floor(w[i] / SHEET_COL)) * NS + Math.min(NS - 1, Math.floor(u[i] / SHEET_COL)), p = sheet[kc];
+      const d = p && (u[i] - p.mu[0]) * p.V[0] + (hh[i] - p.mu[1]) * p.V[3] + (w[i] - p.mu[2]) * p.V[6];
+      if (!p || Math.abs(d) > SHEET_NEAR) { rest.push(i); continue; }
+      onSheet.push(i, kc); sheetD.push(d);
+      colAcc[3 * kc]++; colAcc[3 * kc + 1] += hh[i]; colAcc[3 * kc + 2] += hh[i] * hh[i];
+    }
+    vsel = Uint32Array.from(rest);
+  }
+  const nSheet = sheetD.length;
+  // splat size per sheet column: 0.6 of the returns' spacing, over the column's width and its returns' height range
+  const sheetSig = kc => {
+    const m = colAcc[3 * kc], mh = colAcc[3 * kc + 1] / m, span = Math.sqrt(12 * Math.max(0, colAcc[3 * kc + 2] / m - mh * mh));
+    return Math.min(1, Math.max(0.1, 0.6 * Math.sqrt(SHEET_COL * Math.max(span, SHEET_COL) / m)));
+  };
+
+  const vox = vsel.length ? voxelMoments(u, hh, w, vsel, C, V, minPts) : {cnt: []};
+  const nVox = vox.cnt.length;
 
   // walls: under the edges of raised, planar surfaces (roofs), down to the lower neighbor. Only from real
   // returns: over water most cells have none and take the nearest top (a cable's, a deck's), which makes
@@ -421,33 +464,20 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
   let nWall = 0;
   for (let t = 0; t < walls.length; t += 5) nWall += Math.max(1, Math.round((walls[t + 4] - walls[t + 3]) / sp));
 
-  const cap = Math.ceil(Math.max(1, nVox + nWall) / 2048) * 2048;  // Spark textures are 2048 splats wide
+  const cap = Math.ceil(Math.max(1, nVox + nWall + nSheet) / 2048) * 2048;  // Spark textures are 2048 splats wide
   const packed = new Uint32Array(cap * 4), ev = new Float64Array(3), E9 = new Float64Array(9), q = new Float64Array(4), rgb = [0, 0, 0];
-  let s = 0, nSheet = 0;
+  let s = 0;
   for (let v = 0; v < nVox; v++) {
     const E = vox.edge[v], x = vox.mu[3 * v] - C / 2, yy = vox.mu[3 * v + 1] + h0, z = vox.mu[3 * v + 2] - C / 2, c6 = 6 * v;
     eig3(vox.cov[c6], vox.cov[c6 + 1], vox.cov[c6 + 2], vox.cov[c6 + 3], vox.cov[c6 + 4], vox.cov[c6 + 5], ev, E9);
+    quatOf(E9, q);
+    const sig = k => Math.min(0.6 * E, Math.max(0.03, Math.sqrt(Math.max(0, ev[k]))));
     const k = Math.min(G - 1, Math.max(0, Math.floor((z + off) / R))) * G + Math.min(G - 1, Math.max(0, Math.floor((x + off) / R)));
     color(x, z, E, rgb);
-    // a sheet's voxel takes the column's plane, not its own few returns', and covers its neighbors' gaps
-    const rot = sheet && sheet[Math.min(NS - 1, Math.floor(vox.mu[3 * v + 2] / SHEET_COL)) * NS + Math.min(NS - 1, Math.floor(vox.mu[3 * v] / SHEET_COL))];
-    let sx, sy, sz, a, f;
-    if (rot) {
-      quatOf(rot, q);
-      sx = 0.05; sy = sz = 0.45 * E; a = 235; f = 1 - ru.shadeSteep;
-      nSheet++;
-    } else {
-      quatOf(E9, q);
-      const sig = k => Math.min(0.6 * E, Math.max(0.03, Math.sqrt(Math.max(0, ev[k]))));
-      sx = sig(0); sy = sig(1); sz = sig(2);
-      a = 255 * Math.min(0.97, Math.max(ru.minAlpha, 1 - Math.exp(-vox.cnt[v] / 3)));
-      const below = Math.min(1, Math.max(0, (dsm[k] - yy) / 8));  // darker under canopy or an overhang
-      const planar = 1 - ev[0] / Math.max(ev[1], 1e-9), wall = (1 - Math.abs(E9[3])) * planar;  // E9[3]: the normal's up part
-      f = (1 - ru.shadeUnder * below) * (1 - ru.shadeSteep * wall);
-    }
-    for (let c = 0; c < 3; c++) rgb[c] *= f;
-    if (rot) for (let c = 0; c < 3; c++) rgb[c] += (235 - rgb[c]) * ru.sheetTint;
-    pack(packed, s++, x, yy - yb, z, sx, sy, sz, q[0], q[1], q[2], q[3], a, rgb[0], rgb[1], rgb[2]);
+    const below = Math.min(1, Math.max(0, (dsm[k] - yy) / 8));  // darker under canopy or an overhang
+    const planar = 1 - ev[0] / Math.max(ev[1], 1e-9), wall = (1 - Math.abs(E9[3])) * planar;  // E9[3]: the normal's up part
+    const f = (1 - ru.shadeUnder * below) * (1 - ru.shadeSteep * wall), a = 255 * Math.min(0.97, Math.max(ru.minAlpha, 1 - Math.exp(-vox.cnt[v] / 3)));
+    pack(packed, s++, x, yy - yb, z, sig(0), sig(1), sig(2), q[0], q[1], q[2], q[3], a, rgb[0] * f, rgb[1] * f, rgb[2] * f);
   }
   for (let t = 0; t < walls.length; t += 5) {
     const k = walls[t], dc = walls[t + 1], dr = walls[t + 2], bot = walls[t + 3], top = walls[t + 4];
@@ -458,6 +488,14 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
       pack(packed, s++, cxk + dc * R / 2, bot + (i + 0.5) * step - yb, czk + dr * R / 2,
            dc ? sn : sa, sv, dc ? sa : sn, 0, 0, 0, 1, 230, rgb[0] * 0.6, rgb[1] * 0.6, rgb[2] * 0.6);
     }
+  }
+  for (let t = 0; t < nSheet; t++) {  // each sheet return, moved onto its plane
+    const i = onSheet[2 * t], kc = onSheet[2 * t + 1], P = sheet[kc].V, d = sheetD[t], sg = sheetSig(kc);
+    const x = u[i] - d * P[0] - C / 2, yy = hh[i] - d * P[3] + h0, z = w[i] - d * P[6] - C / 2;
+    quatOf(P, q);
+    color(x, z, 2 * sg, rgb);
+    for (let c = 0; c < 3; c++) { const v = rgb[c] * (1 - ru.shadeSteep); rgb[c] = v + (235 - v) * ru.sheetTint; }
+    pack(packed, s++, x, yy - yb, z, 0.04, sg, sg, q[0], q[1], q[2], q[3], 235, rgb[0], rgb[1], rgb[2]);
   }
 
   // terrain extras per chunk cell: red = hidden from above (ground under canopy), green = relief shading
