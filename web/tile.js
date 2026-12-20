@@ -167,7 +167,7 @@ export class Tile {
     // imagery only once there is LiDAR to paint: without it the tile has nothing to show
     this.step('imagery', 'imagery: waiting for the imagery worker');
     const said = (text, same) => (same ? this.note('imagery', text) : this.step('imagery', text));
-    this.imagery = app.imagery.run({box, size: S, maxT: app.maxT, mode: app.imageryMode, version: app.version}, [], said)
+    this.imagery = app.imagery.run({box, size: S, maxT: app.maxT, mode: app.imageryMode, version: app.imageryVersion}, [], said)
       .then(r => { if (r) this.#texture(r); this.imageryReady = true; this.step('imagery', null); this.update({imagery: r ? r.meta : null}); return r; })
       .catch(err => {
         console.warn('imagery', err);

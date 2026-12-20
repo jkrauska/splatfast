@@ -31,11 +31,12 @@ async function resolvePlace() {
   return geocode(q);
 }
 
-/** Cache key for fitted chunks and textures: changes with any code that shapes them. Null without
- *  crypto.subtle (plain http off localhost), and then nothing is cached. */
-const version = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'imagery-worker.js', 'buildings.js'].map(f => fetch(f).then(r => r.text())))
-  .then(texts => crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0'))))
+/** Cache keys: fitted chunks change with any code that shapes them, textures only with the imagery worker's.
+ *  Null without crypto.subtle (plain http off localhost), and then nothing is cached. */
+const hash = texts => crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')))
   .then(d => [...new Uint8Array(d, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join(''));
+const versions = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'buildings.js', 'imagery-worker.js'].map(f => fetch(f).then(r => r.text())))
+  .then(texts => Promise.all([hash(texts), hash(texts.slice(-1))]));
 
 let place;
 try {
@@ -79,11 +80,12 @@ const app = {
   pool: new Pool('lidar-worker.js', Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))),
   imagery: new Pool('imagery-worker.js', 1, {type: 'module'}),
   tiles: new Map(),
-  tileChanged: tile => { dirtyInfo = true; if (tile.status.chunksDone) placeCamera(); refreshGhosts(); },
+  tileChanged: tile => { dirtyInfo = true; if (tile.status.chunksDone) placeCamera(); refreshGhosts(); showCacheSize(); },
 };
 app.maxT = Math.min(renderer.capabilities.maxTextureSize, app.detail === 'low' ? 2048 : 4096);
-app.version = version ? await version : null;
-let dirtyInfo = true;
+[app.version, app.imageryVersion] = versions ? await versions : [null, null];
+if (app.version) setTimeout(() => pruneCache().catch(err => console.warn('cache prune', err)), 5000);
+let dirtyInfo = true, sizeTimer = null;
 
 // ---------- camera ----------
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -385,6 +387,25 @@ $('clear-cache').addEventListener('click', async e => {
   for (const name of await caches.keys()) if (name.startsWith('splatfast-')) await caches.delete(name);
   $('clear-cache').textContent = 'cache cleared';
 });
+
+/** Fitted chunks and textures made by other code versions (before a deploy) can't be hit again: delete them. */
+async function pruneCache() {
+  for (const [name, prefix] of [['splatfast-chunks-v1', `/chunk/${app.version}/`], ['splatfast-imagery-v1', `/imagery/${app.imageryVersion}/`]]) {
+    const c = await caches.open(name);
+    for (const req of await c.keys()) if (!decodeURIComponent(new URL(req.url).pathname).startsWith(prefix)) await c.delete(req);
+  }
+  showCacheSize();
+}
+
+/** The site's stored data (LiDAR files, textures, fitted chunks) beside "clear cache", once writes settle. */
+function showCacheSize() {
+  if (!navigator.storage) return;  // plain http off localhost: no storage API, and nothing cached
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(async () => {
+    const {usage} = await navigator.storage.estimate();
+    $('clear-cache').textContent = `clear cache (${usage < 1e9 ? `${Math.round(usage / 1e6)} MB` : `${(usage / 1e9).toFixed(1)} GB`})`;
+  }, 1500);
+}
 
 /** Relative URL of a scene centered on lat, lon; cam: camera position and target in that scene. */
 function shareUrl(lat, lon, label, cam, tiles = []) {

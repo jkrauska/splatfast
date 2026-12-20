@@ -63,8 +63,9 @@ browser (not in shared links) and reloads in place:
 
 A tile is split into 250 m chunks. Each chunk reads its LiDAR with an 8 m margin, so ground and roof
 edges match its neighbors'. LAZ is decoded in workers with laz-perf. EPT files are kept in Cache Storage. So are fitted chunks and each tile's
-imagery (as WebP), keyed by a hash of the code that makes them, so a place loaded before comes back without decoding
-or fitting anything; "clear cache" empties all three.
+imagery (as WebP), keyed by a hash of the code that makes them (for imagery, only the imagery worker's), so a place
+loaded before comes back without downloading, decoding or fitting anything. After a deploy, chunks are refitted from
+the cached LiDAR, and entries from older code are deleted. "clear cache" (with the stored size) empties all three.
 Chunks finish from the center outward.
 
 - **Surveys**: each chunk uses the densest survey over it (or the newest, if within 20%). Older surveys,
