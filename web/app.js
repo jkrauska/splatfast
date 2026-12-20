@@ -429,7 +429,8 @@ function errorReport(t) {
     `status: ${JSON.stringify(status)}`,
     'steps (start, duration):',
     ...t.steps.map(st => `  ${st.bad ? '✗' : st.t1 ? '✓' : '◌'} +${secs(st.t0 - t.t0)} ${secs((st.t1 ?? now) - st.t0)}  ${st.text}`
-      + (st.detail && st.detail !== st.text ? `\n${indent(st.detail)}` : '')),
+      + (st.detail && st.detail !== st.text ? `\n${indent(st.detail)}` : '')
+      + (st.links || []).map(l => `\n${indent(`${l.text}: ${l.href}`)}`).join('')),
     ...(pageErrors.length ? ['', 'page errors:', ...pageErrors.map(indent)] : []),
   ].join('\n');
 }
@@ -470,7 +471,8 @@ function renderInfo() {
       : s.stage === 'failed' ? 'failed' : `${secs(now - t.t0)}…`;
     const steps = t.steps.map(st => {
       const mark = st.bad ? '✗' : st.t1 ? '✓' : '◌', time = st.bad ? '' : ` <span class="dim">${secs((st.t1 ?? now) - st.t0)}</span>`;
-      return `<div class="step${st.bad ? ' bad' : st.t1 ? ' dim' : ''}">${mark} ${esc(st.text)}${time}</div>`;
+      const links = (st.links || []).map(l => `<div class="link">· <a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.text)}</a></div>`);
+      return `<div class="step${st.bad ? ' bad' : st.t1 ? ' dim' : ''}">${mark} ${esc(st.text)}${time}${links.join('')}</div>`;
     });
     const report = t.steps.some(st => st.bad) ? `<button class="report" data-report="${t.key}">copy error report</button>` : '';
     rows.push(`<div class="tile"><b>tile ${t.key}</b> ${s.density ? `· ${s.density.toFixed(1)} returns/m² · ${s.V} m voxels` : ''}<br>

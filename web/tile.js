@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { PackedSplats, SplatMesh } from '@sparkjsdev/spark';
-import { lidarFor } from './sources.js';
+import { lidarFor, lidarCatalog } from './sources.js';
 
 export const DETAIL = {low: 8, medium: 25, high: 70, max: Infinity};  // returns per m² to aim for
 export const CHUNK = 250;
@@ -100,10 +100,10 @@ export class Tile {
     this.app.tileChanged(this);
   }
 
-  /** New text for the track's current step. */
-  note(track, text) {
+  /** New text for the track's current step, and links ([{text, href}]) under it if given. */
+  note(track, text, links) {
     const open = this.#open(track);
-    if (open) open.text = text;
+    if (open) Object.assign(open, {text}, links && {links});
     this.app.tileChanged(this);
   }
 
@@ -131,7 +131,26 @@ export class Tile {
       if (this.disposed) return;
       this.fail('lidar', err);
       this.update({stage: 'failed', error: String(err.message || err)});
+      if (err.noEpt) this.#otherLidar();
     }
+  }
+
+  /** After a tile with no EPT LiDAR has failed: what USGS has here anyway, which a browser can't read. */
+  async #otherLidar() {
+    this.step('lidar', 'USGS 3DEP elevation index: is there other LiDAR here?');
+    let found;
+    try {
+      found = await lidarCatalog(this.mercBox(this.x0, this.z0, this.x0 + this.S, this.z0 + this.S));
+    } catch (err) {
+      if (!this.disposed) this.fail('lidar', err);
+      return;
+    }
+    if (this.disposed) return;
+    if (!found.length) this.note('lidar', 'USGS 3DEP has no LiDAR here at all');
+    else this.note('lidar', `USGS has ${found.length === 1 ? 'a LiDAR survey' : `${found.length} LiDAR surveys`} here, but not in the `
+      + 'cloud-optimized (EPT) copy splatfast reads: only as plain LAZ files on a server browsers may not read from',
+    found.map(f => ({text: `${f.name} · ${f.ql} · flown ${f.years}${f.published ? ` · published ${f.published}` : ''}`, href: f.link})));
+    this.step('lidar', null);
   }
 
   async #build() {
@@ -143,7 +162,7 @@ export class Tile {
       step: t => this.step('lidar', t), note: t => this.note('lidar', t), warn: t => this.fail('lidar', t, false),
     });
     if (this.disposed) return;
-    if (!projects.length) throw new Error('no USGS 3DEP LiDAR covers this tile');
+    if (!projects.length) throw Object.assign(new Error('no cloud-optimized (EPT) USGS LiDAR covers this tile'), {noEpt: true});
 
     // imagery only once there is LiDAR to paint: without it the tile has nothing to show
     this.step('imagery', 'imagery: waiting for the imagery worker');

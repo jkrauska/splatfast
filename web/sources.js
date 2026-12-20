@@ -156,6 +156,23 @@ export async function lidarFor(box, log) {
   return found.filter(f => f && f.nodes.length);
 }
 
+const LIDAR_INDEX = 'https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/8/query';
+/** Every USGS 3DEP LiDAR work unit over a Web Mercator box, in the EPT copy or not, newest first, from the 3DEP
+ *  elevation index: [{name, ql, years, published, link (its files)}]. */
+export async function lidarCatalog(box) {
+  const q = new URLSearchParams({geometry: box.join(','), geometryType: 'esriGeometryEnvelope', inSR: 3857, spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'workunit,ql,collect_start,collect_end,lpc_pub_date,lpc_link', returnGeometry: false, f: 'json'});
+  const res = await fetch(`${LIDAR_INDEX}?${q}`);
+  if (!res.ok) throw new Error(`${res.status} from the USGS 3DEP elevation index`);
+  const j = await res.json();
+  if (j.error) throw new Error(`USGS 3DEP elevation index: ${j.error.message}`);
+  const year = t => t && new Date(t).getUTCFullYear();
+  return j.features.map(f => f.attributes).sort((a, b) => b.collect_end - a.collect_end).map(a => ({
+    name: a.workunit, ql: a.ql, years: [...new Set([year(a.collect_start), year(a.collect_end)])].filter(Boolean).join('–'),
+    published: a.lpc_pub_date && new Date(a.lpc_pub_date).toISOString().slice(0, 10), link: a.lpc_link,
+  }));
+}
+
 const NUM = String.raw`[-+]?\d+(?:\.\d+)?`;
 
 /** {lat, lon} from coordinates as people write them, else null: decimal or degrees, minutes and seconds,

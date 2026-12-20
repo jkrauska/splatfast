@@ -77,6 +77,9 @@ This is a geometric fit, not a trained 3DGS model: there is only one top-down im
 
 ## Coverage notes
 
-3DEP's EPT copy has no data over Mount Rushmore. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
+splatfast reads only 3DEP's cloud-optimized EPT copy, which lags USGS and skips some surveys: Mount Rushmore
+(2018 and 2023 surveys) and Crater Lake (2010, and 2022's `OR_SouthEast_11_D22`) have LiDAR only as plain LAZ
+files on `rockyweb.usgs.gov`, which sends no CORS headers. A tile with no EPT LiDAR fails right away, then lists
+what USGS has there, from the 3DEP elevation index, with links to the files. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
 are sparse. Canada's NRCan point clouds (`s3://canelevation-lidar-point-clouds`, COPC, CORS-enabled)
 aren't supported yet.
