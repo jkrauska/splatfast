@@ -12,7 +12,7 @@ export class Pool {
         this.pending.delete(data.id);
         w.busy--;
         if (data.ok) p.resolve(data.result);
-        else p.reject(new Error(data.error));
+        else p.reject(new Error(data.error.replace(/^Error: /, '')));  // the worker's stack, then ours
       };
       return w;
     });

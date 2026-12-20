@@ -15,6 +15,13 @@ const M = 8;  // m of neighbors' returns each chunk sees, so ground and roof edg
 const R = 1;  // m, ground grid
 const OLDER = 10;  // years: how much older a supporting survey may be
 
+/** An error's message and stack (a worker's error carries its stack in the message), for error reports. */
+export function errText(err) {
+  if (!(err instanceof Error)) return String(err);
+  const stack = err.stack || '';
+  return stack.includes(err.message) ? stack : `${err.name}: ${err.message}\n${stack}`;
+}
+
 const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 const area = b => (b[2] - b[0]) * (b[3] - b[1]);
 
@@ -62,7 +69,8 @@ export class Tile {
     app.scene.add(this.group);
     this.chunks = new Array(this.n * this.n).fill(null);
     this.status = {stage: 'finding LiDAR', nodes: 0, nodesDone: 0, bytes: 0, fetched: 0, chunksDone: 0, cached: 0, points: 0, splats: 0, waiting: 0};
-    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery', text, t0, t1 once finished, bad}
+    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery', text, t0, t1 once finished, bad,
+    // detail: a failure's full text, stacks and all}
     this.steps = [];
     this.t0 = performance.now();
     this.disposed = false;
@@ -99,11 +107,13 @@ export class Tile {
     this.app.tileChanged(this);
   }
 
-  /** A failed step: the current one if there is one, else a new line. Worker errors carry a stack: keep its first line. */
-  fail(track, text, current = true) {
-    const now = performance.now(), open = current && this.#open(track), msg = text.split('\n')[0];
-    if (open) Object.assign(open, {t1: now, bad: true, text: `${open.text}: ${msg}`});
-    else this.steps.push({track, text: msg, t0: now, t1: now, bad: true});
+  /** A failed step (err: an Error or text): the current one if there is one, else a new line. The panel shows
+   *  the message's first line, error reports all of it. */
+  fail(track, err, current = true) {
+    const now = performance.now(), open = current && this.#open(track), detail = errText(err);
+    const msg = (err instanceof Error ? err.message : String(err)).split('\n')[0];
+    if (open) Object.assign(open, {t1: now, bad: true, text: `${open.text}: ${msg}`, detail});
+    else this.steps.push({track, text: msg, t0: now, t1: now, bad: true, detail});
     this.app.tileChanged(this);
   }
 
@@ -119,7 +129,7 @@ export class Tile {
     } catch (err) {
       console.error(err);
       if (this.disposed) return;
-      this.fail('lidar', String(err.message || err));
+      this.fail('lidar', err);
       this.update({stage: 'failed', error: String(err.message || err)});
     }
   }
@@ -143,7 +153,7 @@ export class Tile {
       .catch(err => {
         console.warn('imagery', err);
         this.imageryReady = true;
-        this.fail('imagery', String(err.message || err));
+        this.fail('imagery', err);
         this.update({imagery: {error: String(err.message || err).split('\n')[0]}});
         return null;
       });

@@ -36,6 +36,8 @@ above the ground. Click a gray square to load that neighboring tile (up to 9; th
 Right-click the ground to share a link to that spot, which reopens centered there from the same angle, or to
 the current view. You can also copy its coordinates or open it in Google Maps.
 The top right shows fps, splats drawn this frame, splats in view and loaded.
+A tile with a failed step gets a "copy error report" button: the URL, browser, GPU, code version, settings,
+surveys, every step with its timing, and the full error stacks (from the workers too), as text to paste.
 Gray squares show OpenStreetMap for where they are.
 
 "splat rules" in the left panel tunes how LiDAR becomes splats; "apply and save" keeps the settings in this

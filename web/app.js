@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
-import { Tile, DETAIL } from './tile.js';
+import { Tile, DETAIL, errText } from './tile.js';
 import { PRESETS } from './presets.js';
 import { geocode, lonLat, mercator, parseCoords } from './sources.js';
 import './fit.js';
@@ -362,6 +362,62 @@ const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt
 const secs = ms => `${(ms / 1e3).toFixed(ms < 10e3 ? 1 : 0)} s`;
 const building = t => t.steps.some(s => !s.t1);
 
+// ---------- error reports: one tile's whole story as text, to paste into a bug report ----------
+const pageErrors = [];  // uncaught errors and rejections, the last 20
+const pageError = text => { pageErrors.push(`${new Date().toISOString()} ${text}`); pageErrors.splice(0, pageErrors.length - 20); };
+addEventListener('error', e => pageError(errText(e.error ?? e.message)));
+addEventListener('unhandledrejection', e => pageError(`unhandled rejection: ${errText(e.reason)}`));
+
+function errorReport(t) {
+  saveUrl();
+  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const {surveys, imagery, error, ...status} = t.status, ruleDiff = changed(rules), now = performance.now();  // error: in its step
+  const indent = s => s.replace(/^/gm, '      ');
+  return [
+    `splatfast error report, ${new Date().toISOString()}`,
+    `url: ${location.href}`,
+    `code: ${app.version || 'no cache key (not a secure context)'}`,
+    `browser: ${navigator.userAgent}`,
+    `gpu: ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`,
+    `settings: ${S} m tiles, detail ${app.detail}, imagery ${app.imageryMode}, max texture ${app.maxT} px, `
+      + `rules ${Object.keys(ruleDiff).length ? JSON.stringify(ruleDiff) : 'defaults'}`,
+    '',
+    `tile ${t.key}: ${t.status.stage}${t.status.error ? `: ${t.status.error.split('\n')[0]}` : ''}`,
+    `surveys: ${(surveys || []).map(u => `${u.name} (${u.year}, main in ${u.main} chunks, extra in ${u.extra})`).join(', ') || 'none chosen'}`,
+    `imagery: ${imagery === undefined ? 'not yet' : JSON.stringify(imagery)}`,
+    `status: ${JSON.stringify(status)}`,
+    'steps (start, duration):',
+    ...t.steps.map(st => `  ${st.bad ? '✗' : st.t1 ? '✓' : '◌'} +${secs(st.t0 - t.t0)} ${secs((st.t1 ?? now) - st.t0)}  ${st.text}`
+      + (st.detail && st.detail !== st.text ? `\n${indent(st.detail)}` : '')),
+    ...(pageErrors.length ? ['', 'page errors:', ...pageErrors.map(indent)] : []),
+  ].join('\n');
+}
+
+/** Copies text; outside secure contexts (plain http on a LAN address) through a selected textarea. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = Object.assign(document.createElement('textarea'), {value: text});
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+$('tiles').addEventListener('click', async e => {
+  const t = app.tiles.get(e.target.dataset.report);
+  if (!t) return;
+  const text = errorReport(t);
+  if (await copyText(text)) {
+    e.target.textContent = 'copied';
+    setTimeout(() => { e.target.textContent = 'copy error report'; }, 1500);
+  } else prompt('Copy this error report:', text);
+});
+
 function renderInfo() {
   const rows = [], now = performance.now();
   for (const t of app.tiles.values()) {
@@ -375,8 +431,9 @@ function renderInfo() {
       const mark = st.bad ? '✗' : st.t1 ? '✓' : '◌', time = st.bad ? '' : ` <span class="dim">${secs((st.t1 ?? now) - st.t0)}</span>`;
       return `<div class="step${st.bad ? ' bad' : st.t1 ? ' dim' : ''}">${mark} ${esc(st.text)}${time}</div>`;
     });
+    const report = t.steps.some(st => st.bad) ? `<button class="report" data-report="${t.key}">copy error report</button>` : '';
     rows.push(`<div class="tile"><b>tile ${t.key}</b> ${s.density ? `· ${s.density.toFixed(1)} returns/m² · ${s.V} m voxels` : ''}<br>
-      ${sv ? `<span class="dim">${esc(sv)}</span><br>` : ''}${img ? `<span class="dim">${esc(img)}</span><br>` : ''}${head}${steps.join('')}</div>`);
+      ${sv ? `<span class="dim">${esc(sv)}</span><br>` : ''}${img ? `<span class="dim">${esc(img)}</span><br>` : ''}${head}${steps.join('')}${report}</div>`);
   }
   $('tiles').innerHTML = rows.join('');
 }

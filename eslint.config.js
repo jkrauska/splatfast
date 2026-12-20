@@ -8,7 +8,7 @@ export default [
       eqeqeq: ['error', 'always', {null: 'ignore'}],
       'no-var': 'error',
       'prefer-const': ['error', {destructuring: 'all'}],
-      'no-unused-vars': ['error', {caughtErrors: 'none'}],
+      'no-unused-vars': ['error', {caughtErrors: 'none', ignoreRestSiblings: true}],
       'no-empty': ['error', {allowEmptyCatch: true}],  // storage or Cache Storage unavailable: carry on without
     },
   },
