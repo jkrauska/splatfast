@@ -27,7 +27,6 @@ export const PRESETS = [
   {id: 'devils-tower', tested: true, label: 'Devils Tower, Wyoming', lat: 44.59061, lon: -104.71510, note: '2019, ~5/m²'},
   {id: 'niagara-falls', label: 'Niagara Falls (US side)', lat: 43.08095, lon: -79.06830, note: '2018, ~7/m²; no Canadian LiDAR'},
   {id: 'empire-state', tested: true, label: 'Empire State Building, New York', lat: 40.74844, lon: -73.98566, note: 'sparse, ~4/m²'},
-  {id: 'paul-bunyan-bangor', tested: true, label: 'Paul Bunyan statue, Bangor, Maine', lat: 44.79461, lon: -68.77543, note: '2021, ~4/m²; a 9 m statue'},
   {id: 'old-faithful', label: 'Old Faithful, Yellowstone', lat: 44.46046, lon: -110.82815, note: '2020, ~19/m²'},
   {id: 'haleakala', label: 'Haleakalā summit observatories, Maui', lat: 20.707724, lon: -156.257322, note: '2020, ~53/m²; no NAIP, coarser Esri on the summit'},
   // top tourist sights
