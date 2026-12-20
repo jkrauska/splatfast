@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
-import { Tile, DETAIL, CHUNK, errText } from './tile.js';
+import { Tile, DETAIL, errText } from './tile.js';
 import { PRESETS } from './presets.js';
 import { geocode, lonLat, mercator, parseCoords } from './sources.js';
 import './fit.js';
@@ -47,8 +47,10 @@ try {
   $('burger').setAttribute('aria-expanded', true);
   throw err;
 }
-const sizes = [500, 750, 1000, 1250, 1500, 2000];
-const S = sizes.includes(+params.get('size')) ? +params.get('size') : place.size || 1000;
+// touch-first devices (iPhone Safari) crash a tab well before a desktop runs out of memory
+const PHONE = matchMedia('(pointer: coarse)').matches;
+const sizes = PHONE ? [100] : [100, 500, 750, 1000, 1250, 1500, 2000];
+const S = sizes.includes(+params.get('size')) ? +params.get('size') : Math.min(place.size || 1000, sizes.at(-1));
 const [X0, Y0] = mercator(place.lon, place.lat);
 
 // ---------- scene ----------
@@ -172,11 +174,11 @@ const osm = new Map();  // tile key -> its OpenStreetMap texture, while a ghost 
 const osmFor = (key, i, j) => osm.get(key) || osm.set(key, osmTexture(i * S, -j * S)).get(key);
 
 const chunkGeos = new Map();
-/** One chunk's square of a tile's map: chunk ci of n x n, row 0 north. */
-function chunkGeo(n, ci) {
-  const k = `${n}/${ci}`;
+/** One chunk's square of a tile's map: chunk ci of n x n chunks of size C, row 0 north. */
+function chunkGeo(n, C, ci) {
+  const k = `${n}/${C}/${ci}`;
   if (!chunkGeos.has(k)) {
-    const c = ci % n, r = Math.floor(ci / n), g = new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), uv = g.attributes.uv;
+    const c = ci % n, r = Math.floor(ci / n), g = new THREE.PlaneGeometry(C, C).rotateX(-Math.PI / 2), uv = g.attributes.uv;
     for (let v = 0; v < uv.count; v++) uv.setXY(v, (c + uv.getX(v)) / n, 1 - (r + 1 - uv.getY(v)) / n);
     chunkGeos.set(k, g);
   }
@@ -200,8 +202,8 @@ function refreshGhosts() {
       u = new THREE.Group();
       u.userData = {key: t.key, mat: new THREE.MeshBasicMaterial({map: osmFor(t.key, t.i, t.j)})};
       for (let ci = 0; ci < t.n * t.n; ci++) {
-        const m = new THREE.Mesh(chunkGeo(t.n, ci), u.userData.mat);
-        m.position.set(t.x0 + (ci % t.n + 0.5) * CHUNK, 0, t.z0 + (Math.floor(ci / t.n) + 0.5) * CHUNK);
+        const m = new THREE.Mesh(chunkGeo(t.n, t.C, ci), u.userData.mat);
+        m.position.set(t.x0 + (ci % t.n + 0.5) * t.C, 0, t.z0 + (Math.floor(ci / t.n) + 0.5) * t.C);
         u.add(m);
       }
       underlays.add(u);
@@ -330,6 +332,7 @@ const form = $('search'), qIn = $('q');
 qIn.value = params.get('q') || place.id || place.label;
 $('presets').innerHTML = PRESETS.map(p => `<option value="${p.id}">${p.label} · ${p.note}</option>`).join('');
 $('size').innerHTML = sizes.map(s => `<option ${s === S ? 'selected' : ''} value="${s}">${s} m</option>`).join('');
+if (PHONE) $('size').title = 'tile size: 100 m on phones and tablets, which run out of memory on bigger tiles';
 $('detail').value = app.detail;
 $('imagery').value = app.imageryMode;
 form.addEventListener('submit', e => {

@@ -1,7 +1,7 @@
 /* One square tile of the scene: plan which LiDAR to read, stream it through the workers chunk by
  * chunk, and turn each finished chunk into a Spark SplatMesh plus a terrain mesh painted with imagery.
  *
- * A tile is n x n chunks of C = 250 m. Each chunk takes its returns from the densest survey over it
+ * A tile is n x n chunks of C = 250 m, or one chunk if it's smaller. Each chunk takes its returns from the densest survey over it
  * (the newest, when within 20%), plus sparser or gap-filling ones from up to 10 years earlier, which
  * fit.js uses only where the main survey has nothing or missed something tall.
  */
@@ -61,8 +61,8 @@ void main() {
 
 export class Tile {
   constructor(app, i, j) {
-    const S = app.S;
-    Object.assign(this, {app, i, j, S, n: S / CHUNK, C: CHUNK});
+    const S = app.S, C = Math.min(CHUNK, S);
+    Object.assign(this, {app, i, j, S, n: S / C, C});
     this.x0 = i * S - S / 2;  // northwest corner
     this.z0 = -j * S - S / 2;
     this.group = new THREE.Group();
