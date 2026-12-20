@@ -21,6 +21,7 @@ export const PRESETS = [
   {id: 'washington-monument', label: 'Washington Monument and the Mall', lat: 38.88948, lon: -77.03524, note: '2014, ~8/m²'},
   {id: 'us-capitol', label: 'United States Capitol', lat: 38.88981, lon: -77.00902, note: '2014, ~7/m²'},
   {id: 'vab', label: 'Vehicle Assembly Building, Kennedy Space Center', lat: 28.58618, lon: -80.65099, note: '2018, ~15/m²'},
+  {id: 'emerald-bay', tested: true, label: 'Emerald Bay, Lake Tahoe', lat: 38.954088, lon: -120.100647, note: '2022, ~12/m²'},
   {id: 'delicate-arch', tested: true, label: 'Delicate Arch, Arches National Park', lat: 38.74358, lon: -109.49932, note: '2020, ~7/m²; a 16 m arch'},
   {id: 'devils-tower', tested: true, label: 'Devils Tower, Wyoming', lat: 44.59061, lon: -104.71510, note: '2019, ~5/m²'},
   {id: 'niagara-falls', label: 'Niagara Falls (US side)', lat: 43.08095, lon: -79.06830, note: '2018, ~7/m²; no Canadian LiDAR'},
