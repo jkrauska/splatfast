@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
-import { Tile, DETAIL, errText } from './tile.js';
+import { Tile, DETAIL, CHUNK, errText } from './tile.js';
 import { PRESETS } from './presets.js';
 import { geocode, lonLat, mercator, parseCoords } from './sources.js';
 import './fit.js';
@@ -136,9 +136,10 @@ function loadTile(i, j) {
   saveUrl();
 }
 
-// neighbors not loaded yet: clickable squares on the ground, showing OpenStreetMap for where they are
-const ghosts = new THREE.Group();
-scene.add(ghosts);
+// OpenStreetMap on the ground: clickable squares for neighbors not loaded yet, and under each loaded tile,
+// chunk by chunk, wherever its terrain isn't in yet
+const ghosts = new THREE.Group(), underlays = new THREE.Group();
+scene.add(ghosts, underlays);
 const ghostGeo = new THREE.PlaneGeometry(S * 0.98, S * 0.98).rotateX(-Math.PI / 2);
 const GHOST = 0.55, GHOST_HOT = 0.85;  // opacity
 const edgeGeo = new THREE.EdgesGeometry(ghostGeo), edgeMat = new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.6});
@@ -164,6 +165,21 @@ function osmTexture(cx, cz) {
     }
   return tex;
 }
+const osm = new Map();  // tile key -> its OpenStreetMap texture, while a ghost or an underlay shows it
+const osmFor = (key, i, j) => osm.get(key) || osm.set(key, osmTexture(i * S, -j * S)).get(key);
+
+const chunkGeos = new Map();
+/** One chunk's square of a tile's map: chunk ci of n x n, row 0 north. */
+function chunkGeo(n, ci) {
+  const k = `${n}/${ci}`;
+  if (!chunkGeos.has(k)) {
+    const c = ci % n, r = Math.floor(ci / n), g = new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), uv = g.attributes.uv;
+    for (let v = 0; v < uv.count; v++) uv.setXY(v, (c + uv.getX(v)) / n, 1 - (r + 1 - uv.getY(v)) / n);
+    chunkGeos.set(k, g);
+  }
+  return chunkGeos.get(k);
+}
+
 function refreshGhosts() {
   const want = new Map();
   for (const t of app.tiles.values()) {
@@ -172,16 +188,35 @@ function refreshGhosts() {
       if (!app.tiles.has(key) && !want.has(key)) want.set(key, {i: t.i + di, j: t.j + dj, y: t.ground});
     }
   }
+
+  // under each tile, its map until the terrain is in, so a loading tile isn't a hole of sky
+  for (const u of [...underlays.children]) if (!app.tiles.has(u.userData.key)) { underlays.remove(u); u.userData.mat.dispose(); }
+  for (const t of app.tiles.values()) {
+    let u = underlays.children.find(c => c.userData.key === t.key);
+    if (!u) {
+      u = new THREE.Group();
+      u.userData = {key: t.key, mat: new THREE.MeshBasicMaterial({map: osmFor(t.key, t.i, t.j)})};
+      for (let ci = 0; ci < t.n * t.n; ci++) {
+        const m = new THREE.Mesh(chunkGeo(t.n, ci), u.userData.mat);
+        m.position.set(t.x0 + (ci % t.n + 0.5) * CHUNK, 0, t.z0 + (Math.floor(ci / t.n) + 0.5) * CHUNK);
+        u.add(m);
+      }
+      underlays.add(u);
+    }
+    u.position.y = t.ground ?? controls.target.y;
+    u.children.forEach((m, ci) => { m.visible = !t.chunks[ci]; });
+  }
+
   for (const g of [...ghosts.children]) if (!want.has(g.userData.key)) {
     ghosts.remove(g);
-    g.material.map.dispose();
     g.material.dispose();
     if (hot === g) hot = null;
   }
+  for (const [key, tex] of osm) if (!want.has(key) && !app.tiles.has(key)) { tex.dispose(); osm.delete(key); }
   for (const [key, w] of want) {
     let g = ghosts.children.find(c => c.userData.key === key);
     if (!g) {
-      const map = osmTexture(w.i * S, -w.j * S);
+      const map = osmFor(key, w.i, w.j);
       g = new THREE.Mesh(ghostGeo, new THREE.MeshBasicMaterial({map, transparent: true, opacity: GHOST, depthWrite: false, side: THREE.DoubleSide}));
       g.add(new THREE.LineSegments(edgeGeo, edgeMat));
       g.userData = {key, i: w.i, j: w.j};
