@@ -27,6 +27,8 @@ top of `tools/browse.mjs`. It exits nonzero if anything fails.
 URL parameters: `?q=gateway-arch` (a preset, a place name, or coordinates), `&size=1000` (tile side, m: 100 to 2000; always 100 on phones and tablets, which crash on bigger tiles),
 `&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|naip|esri`.
 The URL keeps the camera and the loaded tiles, so a view can be shared.
+The Locations menu lists the tested presets, then the last 8 places you opened in this browser that aren't
+within 500 m of a tested one or of each other.
 
 ## Controls
 

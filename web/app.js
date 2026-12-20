@@ -12,6 +12,7 @@ const params = new URLSearchParams(location.search);
 const EYE = 1.7;  // m: the camera never goes lower than this above the ground
 const MAX_TILES = 9;
 const fmt = n => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
 // ---------- where ----------
 async function resolvePlace() {
   const q = params.get('q');
@@ -343,13 +344,23 @@ form.addEventListener('submit', e => {
   location.href = `?${p}`;
 });
 for (const id of ['size', 'detail', 'imagery']) $(id).addEventListener('change', () => form.requestSubmit());
-const tested = PRESETS.filter(p => p.tested);
-$('sight').innerHTML = `<option value="">Tested sights (${tested.length})…</option>`
-  + tested.map(p => `<option value="${p.id}" ${p.id === place.id ? 'selected' : ''}>${p.label} · ${p.note}</option>`).join('');
+// locations: the tested presets, then the places looked up last in this browser that aren't one of them
+const RECENT_KEY = 'splatfast-recent', SAME_SPOT = 500;  // m: closer than this, two places show the same tiles
+const near = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180), a.lat - b.lat) * 111320 < SAME_SPOT;
+const recent = [place, ...(JSON.parse(localStorage.getItem(RECENT_KEY)) || []).filter(r => !near(r, place))]
+  .slice(0, 20).map(({id, label, lat, lon}) => ({id, label, lat, lon}));
+localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+const tested = PRESETS.filter(p => p.tested), shown = recent.filter(r => !tested.some(t => near(t, r))).slice(0, 8);
+const option = (query, text, on) => `<option value="${esc(String(new URLSearchParams(query)))}" ${on ? 'selected' : ''}>${esc(text)}</option>`;
+$('sight').innerHTML = '<option value="">Locations…</option>'
+  + `<optgroup label="Tested (${tested.length})">${tested.map(p => option({q: p.id}, `${p.label} · ${p.note}`, p.id === place.id)).join('')}</optgroup>`
+  + (shown.length ? `<optgroup label="Recent (${shown.length})">${shown.map(r => option(r.id ? {q: r.id} : {at: `${r.lat.toFixed(6)},${r.lon.toFixed(6)}`, label: r.label},
+    r.label, r === recent[0])).join('')}</optgroup>` : '');
 $('sight').addEventListener('change', e => {
   if (!e.target.value) return;
-  qIn.value = e.target.value;
-  form.requestSubmit();
+  const p = new URLSearchParams(e.target.value);
+  for (const id of ['size', 'detail', 'imagery']) p.set(id, $(id).value);
+  location.href = `?${p}`;
 });
 // splat rules panel: applying saves the ones that differ from the defaults and reloads in place
 const ruleInputs = [...$('rules').querySelectorAll('input[name]')];
@@ -421,7 +432,6 @@ function saveUrl() {
 let urlTimer;
 controls.addEventListener('change', () => { clearTimeout(urlTimer); urlTimer = setTimeout(saveUrl, 400); });
 
-const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
 const secs = ms => `${(ms / 1e3).toFixed(ms < 10e3 ? 1 : 0)} s`;
 const building = t => t.steps.some(s => !s.t1);
 
