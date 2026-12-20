@@ -69,7 +69,7 @@ export class Tile {
     app.scene.add(this.group);
     this.chunks = new Array(this.n * this.n).fill(null);
     this.status = {stage: 'finding LiDAR', nodes: 0, nodesDone: 0, bytes: 0, fetched: 0, chunksDone: 0, cached: 0, points: 0, splats: 0, waiting: 0};
-    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery', text, t0, t1 once finished, bad,
+    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery' | 'buildings', text, t0, t1 once finished, bad,
     // detail: a failure's full text, stacks and all}
     this.steps = [];
     this.t0 = performance.now();
@@ -248,6 +248,7 @@ export class Tile {
       }
       this.note('lidar', `chunk cache: ${this.status.cached} of ${planned.length} chunks`);
     }
+    if (app.rules.outlines && plan.some(Boolean)) this.outlines = this.#outlines();
 
     // decode tasks: each octree node once, its returns tagged per chunk that wants them
     const grid = {x0: this.x0, z0: this.z0, C, n, M};
@@ -335,6 +336,34 @@ export class Tile {
     return {rgb, w, h: w, px};
   }
 
+  /** Building outlines over the tile and its margin, for the outlines rule: scene-frame edges, or null if
+   *  they couldn't be read. */
+  async #outlines() {
+    this.step('buildings', 'buildings: Overture Maps outlines');
+    try {
+      const {buildingEdges, OVERTURE} = await import('./buildings.js');
+      const {edges, tiles} = await buildingEdges(this.mercBox(this.x0 - M, this.z0 - M, this.x0 + this.S + M, this.z0 + this.S + M), this.app.frame);
+      if (!this.disposed) this.note('buildings', `buildings: ${edges.length / 4} outline edges from Overture Maps ${OVERTURE} (${tiles} map ${tiles === 1 ? 'tile' : 'tiles'})`);
+      this.step('buildings', null);
+      return edges;
+    } catch (err) {
+      console.warn('outlines', err);
+      if (!this.disposed) this.fail('buildings', err);
+      return null;
+    }
+  }
+
+  /** The outline edges near chunk (cx, cz), relative to its center. */
+  #chunkEdges(all, cx, cz) {
+    const h = this.C / 2 + M, out = [];
+    for (let i = 0; i < all.length; i += 4) {
+      const ax = all[i] - cx, az = all[i + 1] - cz, bx = all[i + 2] - cx, bz = all[i + 3] - cz;
+      if (Math.max(ax, bx) < -h || Math.min(ax, bx) > h || Math.max(az, bz) < -h || Math.min(az, bz) > h) continue;
+      out.push(ax, az, bx, bz);
+    }
+    return Float32Array.from(out);
+  }
+
   /** key: where the lidar worker caches the result (none without a code version). */
   async #fit(ci, parts, V, key) {
     if (!this.imageryReady) {
@@ -343,12 +372,15 @@ export class Tile {
       await this.imagery;
       this.status.waiting--;
     }
+    const all = this.outlines && await this.outlines;
     if (this.disposed) return;
     const {C} = this, [cx, cz] = this.#center(ci);
-    const img = this.#crop(ci);
+    const img = this.#crop(ci), edges = all ? this.#chunkEdges(all, cx, cz) : null;
+    if (this.outlines && !all) key = null;  // fitted without the outlines the rule asks for: not for the cache
     const transfer = parts.flatMap(p => [p.x.buffer, p.y.buffer, p.z.buffer, p.cls.buffer]);
     if (img) transfer.push(img.rgb.buffer);
-    const r = await this.app.pool.run({op: 'fit', parts, cx, cz, C, M, R, V, img, key, rules: this.app.rules}, transfer);
+    if (edges) transfer.push(edges.buffer);
+    const r = await this.app.pool.run({op: 'fit', parts, cx, cz, C, M, R, V, img, key, rules: this.app.rules, edges}, transfer);
     if (this.disposed) return;
     this.#add(ci, r);
     this.#reading();
@@ -363,6 +395,7 @@ export class Tile {
     if (r.empty) return;
     this.#chunk(ci, ...this.#center(ci), r);
     s.splats += r.count; s.walls = (s.walls || 0) + r.nWall; s.sheets = (s.sheets || 0) + r.nSheet;
+    s.outlines = (s.outlines || 0) + (r.nOutline || 0);
   }
 
   #chunk(ci, cx, cz, r) {

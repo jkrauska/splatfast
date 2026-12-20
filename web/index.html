@@ -53,7 +53,10 @@
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
-    "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js"
+    "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js",
+    "pmtiles": "https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/+esm",
+    "@mapbox/vector-tile": "https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@3.0.0/+esm",
+    "pbf": "https://cdn.jsdelivr.net/npm/pbf@5.2.1/+esm"
 } }
 </script>
 </head>
@@ -87,6 +90,7 @@
     <label title="splats well under their column's top (under canopy, lower parts of signs) get this much darker">darken under tops <input type="range" name="shadeUnder" min="0" max="0.8" step="0.05"><output></output></label>
     <label title="steep splats get this much darker">darken steep surfaces <input type="range" name="shadeSteep" min="0" max="0.6" step="0.05"><output></output></label>
     <label title="use every overlapping survey's returns everywhere, not only where the main one has gaps or misses something tall; surveys of different years may double trees"><input type="checkbox" name="merge"> merge all surveys</label>
+    <label title="Overture Maps building outlines, each moved up to 3 m to where the LiDAR's roof drops off, get straight walls instead of stepped curtains; outlines where the LiDAR sees no roof edge get nothing"><input type="checkbox" name="outlines"> walls along building outlines (Overture)</label>
     <div><button type="button" id="rules-apply">apply and save</button> <button type="button" id="rules-reset">defaults</button></div>
   </details>
   <div id="status">loading three.js and the Spark splat renderer (about 3 MB, from CDNs)…</div>
@@ -104,7 +108,7 @@
 <div id="help" class="panel">
   <span class="keys">drag: orbit · right-drag: pan · wheel: zoom · double-click: orbit there · W A S D: move and strafe · ←/→: turn ·
   E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·</span>
-  <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span> · <a href="#" id="clear-cache">clear cache</a>
+  <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span><span id="credit-buildings" hidden> · <span class="wordy">buildings: </span>Overture Maps</span> · <a href="#" id="clear-cache">clear cache</a>
 </div>
 <script type="module" src="app.js"
   onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'; document.getElementById('burger-status').textContent = '· ✗ failed'"></script>

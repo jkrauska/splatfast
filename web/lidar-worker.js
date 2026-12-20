@@ -44,7 +44,7 @@ async function cachedBytes(url) {
 // fitted chunks: packed splats, terrain heights and terrain extras in one body, the rest in a header
 const CHUNKS = 'splatfast-chunks-v1';
 const chunkUrl = key => `https://cache.splatfast/chunk/${encodeURIComponent(key)}`;
-const SCALARS = ['count', 'nVox', 'nWall', 'nSheet', 'yb', 'yMin', 'yMax', 'empty', 'hasGround', 'points', 'added'];
+const SCALARS = ['count', 'nVox', 'nWall', 'nOutline', 'nSheet', 'yb', 'yMin', 'yMax', 'empty', 'hasGround', 'points', 'added'];
 
 /** Store a fit result; the Blob copies the buffers now, before they are transferred away. */
 function saveChunk(key, r) {

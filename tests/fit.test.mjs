@@ -109,6 +109,28 @@ test('a chunk: ground under the terrain mesh, a roof of flat splats, walls down 
   }
 });
 
+test('outlines: a wall along each edge, moved onto the LiDAR\'s roof edge; none on an empty lot', () => {
+  const C = 100, M = 8, R = 1, cx = 500, cz = -300, parts = () => [scene(cx, cz, C, M)];
+  const ring = (x0, z0, x1, z1) => [x0, z0, x1, z0, x1, z0, x1, z1, x1, z1, x0, z1, x0, z1, x0, z0];
+  // the building's outline traced 1.5 m east of it, and an outline on an empty lot
+  const edges = Float32Array.from([...ring(11.5, 20, 31.5, 40), ...ring(-30, -30, -20, -20)]);
+  const plain = F.fitChunk({parts: parts(), cx, cz, C, M, R, V: 0.5, img: null});
+  assert.equal(F.fitChunk({parts: parts(), cx, cz, C, M, R, V: 0.5, img: null, edges}).nWall, plain.nWall, 'rule off: outlines ignored');
+  const r = F.fitChunk({parts: parts(), cx, cz, C, M, R, V: 0.5, img: null, edges, rules: {outlines: true}});
+  assert.ok(r.nOutline > 0.8 * plain.nWall, `${r.nOutline} outline splats vs ${plain.nWall} curtain splats`);
+  assert.ok(r.nWall - r.nOutline < 0.1 * plain.nWall, `${r.nWall - r.nOutline} curtain splats left`);
+  assert.equal(r.count, r.nVox + r.nWall);
+  for (let i = r.nVox + r.nWall - r.nOutline; i < r.count; i++) {
+    const s = unpack(r.packed, i), [x, , z] = s.pos, y = s.pos[1] + r.yb;
+    const ew = Math.min(Math.abs(x - 10), Math.abs(x - 30)) < 0.3 && z > 19.5 && z < 40.5;
+    const ns = Math.min(Math.abs(z - 20), Math.abs(z - 40)) < 0.3 && x > 9.5 && x < 30.5;
+    assert.ok(ew || ns, `outline splat off the building's walls at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+    assert.ok(y > 100 && y < 111.5, `at height ${y}`);
+    const along = rotate(s.quat, [1, 0, 0]);  // first axis along the wall
+    assert.ok(Math.abs(ew ? along[2] : along[0]) > 0.99, `along the wall: ${along}`);
+  }
+});
+
 test('a bridge over water hangs no walls, under its deck or off its cables', () => {
   const C = 100, M = 8, R = 1, cx = 0, cz = 0, half = C / 2 + M;
   let seed = 3;

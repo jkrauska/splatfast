@@ -52,6 +52,10 @@ browser (not in shared links) and reloads in place:
   darker splats under a canopy or on steep faces get.
 - **merge all surveys:** use every overlapping survey's returns, not just to fill gaps; surveys of different
   years can double trees.
+- **walls along building outlines (Overture):** straight walls along [Overture Maps](https://overturemaps.org)
+  building outlines instead of curtains stepped along the 1 m grid. Each outline edge moves up to 3 m to where the
+  LiDAR's roof drops off, staying straight, and only gets a wall where the drop is there, so empty lots, newer
+  buildings and trees get none. Outlines come from Overture's buildings PMTiles, read by range requests.
 
 ## How it works
 
@@ -69,7 +73,8 @@ Chunks finish from the center outward.
   0.3 m at 100 returns/m². The returns' mean and covariance give each splat's center, shape and tilt.
   Sparse voxels retry at 2× and 4× the size. Color comes from the imagery above each splat, darkened
   under overhangs.
-- **Walls**: walls are curtains of splats hung under the edges of flat roofs, because airborne LiDAR barely sees walls.
+- **Walls**: walls are curtains of splats hung under the edges of flat roofs, because airborne LiDAR barely sees walls
+  (or, with the outlines rule, along building outlines).
 - **Rendering**: [Spark](https://sparkjs.dev) draws the splats, with level of detail capped at 1.5M
   splats per frame on a desktop.
 

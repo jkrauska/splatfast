@@ -33,7 +33,7 @@ async function resolvePlace() {
 
 /** Cache key for fitted chunks and textures: changes with any code that shapes them. Null without
  *  crypto.subtle (plain http off localhost), and then nothing is cached. */
-const version = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'imagery-worker.js'].map(f => fetch(f).then(r => r.text())))
+const version = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'imagery-worker.js', 'buildings.js'].map(f => fetch(f).then(r => r.text())))
   .then(texts => crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0'))))
   .then(d => [...new Uint8Array(d, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join(''));
 
@@ -367,6 +367,7 @@ const changed = r => Object.fromEntries(Object.entries(r).filter(([k, v]) => v !
 const nChanged = Object.keys(changed(rules)).length;
 $('rules-changed').textContent = nChanged ? `· ${nChanged} changed from the defaults` : '';
 $('rules').open = nChanged > 0;
+$('credit-buildings').hidden = !rules.outlines;
 showRules(rules);
 $('rules').addEventListener('input', e => {
   if (e.target.type === 'range') e.target.nextElementSibling.value = e.target.value;
@@ -466,7 +467,8 @@ function renderInfo() {
     const s = t.status, sv = (s.surveys || []).map(u => `${u.name}${u.extra && !u.main ? ' (fill)' : ''}`).join(' + ');
     const img = s.imagery?.source ? `${s.imagery.source.split(' (')[0]} ${s.imagery.dates ? s.imagery.dates.join(', ') : ''}`
       : s.imagery === null ? 'no imagery' : '';
-    const head = s.stage === 'done' ? `ready in ${secs(s.ms)} · ${fmt(s.splats)} splats${s.sheets ? ` (${fmt(s.sheets)} on sheets)` : ''}${s.points ? ` from ${fmt(s.points)} returns` : ''}`
+    const on = [s.outlines && `${fmt(s.outlines)} on building outlines`, s.sheets && `${fmt(s.sheets)} on sheets`].filter(Boolean).join(', ');
+    const head = s.stage === 'done' ? `ready in ${secs(s.ms)} · ${fmt(s.splats)} splats${on ? ` (${on})` : ''}${s.points ? ` from ${fmt(s.points)} returns` : ''}`
       + `${s.cached ? ` · ${s.cached}/${s.chunksTotal} chunks cached` : ''}`
       : s.stage === 'failed' ? 'failed' : `${secs(now - t.t0)}…`;
     const steps = t.steps.map(st => {

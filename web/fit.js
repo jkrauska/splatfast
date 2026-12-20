@@ -25,6 +25,8 @@ const SHEET_HAG = 2;  // m: ...by the returns this far above the ground or more 
 const SHEET_MIN = 10;  // at least this many in the column itself,
 const SHEET_UP = 0.3;  // lying on a plane whose normal is this close to level or closer;
 const SHEET_NEAR = 1;  // m: a sheet column's returns this close to the plane are the sheet's
+const SNAP = 3;  // m: how far a building outline may be off the wall the LiDAR sees, either way
+const OUTLINE_HIT = 0.5;  // share of an outline edge's samples that must find a roof's drop for it to get a wall
 
 // choices the viewer offers as settings; the defaults are the tuned behavior
 const RULES = {
@@ -35,6 +37,7 @@ const RULES = {
   shadeUnder: 0.5,  // darkening of splats well under their column's top
   shadeSteep: 0.3,  // darkening of steep splats
   merge: false,  // every survey's returns everywhere, not only where the main one has gaps or misses
+  outlines: false,  // walls along building outlines (Overture Maps) where the LiDAR's roofs drop off them
 };
 
 // ---------- Spark PackedSplats encoding (spark.module.js setPackedSplat, encodeQuatOctXy88R8) ----------
@@ -316,8 +319,9 @@ function sheetColumns(u, h, w, sel, NS, flat) {
 /** Fit one chunk. parts: [{tag (0 main survey, 1 another), x, y, z (Float32Array), cls (Uint8Array)}].
  *  img: {rgb (Uint8Array, interleaved), w, h, px} over the chunk itself, row 0 north; or null.
  *  rules: any of RULES' keys, the rest default.
+ *  edges: building outline segments (x0 z0 x1 z1, Float32Array) relative to (cx, cz), for the outlines rule.
  *  Splat centers are relative to (cx, yb, cz): Spark stores them as half floats. */
-function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
+function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules, edges}) {
   const ru = {...RULES, ...rules};
   let n = 0;
   for (const p of parts) n += p.cls.length;
@@ -448,20 +452,76 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
   roof.set(grown);
   // walls only carry the roof's color, so tall stacks of small splats buy nothing
   const sp = Math.max(2 * R, 1.5 * V), walls = [];  // per wall: cell, step to the neighbor (dc, dr), bottom, top
+
+  // walls along building outlines: an edge moves across itself to where the LiDAR's roof drops off (outlines
+  // are often traced a few m off), staying straight, and gets a wall wherever the drop is there; the stepped
+  // curtains near it go. An edge where the LiDAR sees no roof drop (an empty lot, a newer building, a tree)
+  // gets nothing.
+  const covered = new Uint8Array(N), lines = [];  // per wall sample: x, z, edge direction (ex, ez), width, bottom, top, color x, z
+  if (ru.outlines && edges) {
+    const dsmAt = (x, z) => {  // bilinear between cell centers
+      const fc = Math.min(G - 1.001, Math.max(0, (x + off) / R - 0.5)), fr = Math.min(G - 1.001, Math.max(0, (z + off) / R - 0.5));
+      const c = fc | 0, r = fr | 0, tc = fc - c, tr = fr - r, k = r * G + c;
+      return (dsm[k] * (1 - tc) + dsm[k + 1] * tc) * (1 - tr) + (dsm[k + G] * (1 - tc) + dsm[k + G + 1] * tc) * tr;
+    };
+    const cellAt = (x, z) => {
+      const c = Math.floor((x + off) / R), r = Math.floor((z + off) / R);
+      return c < 0 || r < 0 || c >= G || r >= G ? -1 : r * G + c;
+    };
+    const lim = C / 2 + M - SNAP - 2 * R, ts = [], tries = [0];  // offsets to try, nearest first
+    for (let t = R / 4; t <= SNAP; t += R / 4) tries.push(t, -t);
+    for (let e = 0; e < edges.length; e += 4) {
+      const ax = edges[e], az = edges[e + 1], L = Math.hypot(edges[e + 2] - ax, edges[e + 3] - az);
+      if (L < R) continue;
+      const ex = (edges[e + 2] - ax) / L, ez = (edges[e + 3] - az) / L, nx = -ez, nz = ex, m = Math.round(L / R), ds = L / m;
+      ts.length = 0;
+      let tried = 0;
+      for (let i = 0; i < m; i++) {
+        const px = ax + (i + 0.5) * ds * ex, pz = az + (i + 0.5) * ds * ez;
+        if (Math.abs(px) > lim || Math.abs(pz) > lim) continue;
+        tried++;
+        let best = 0, bt = 0;
+        for (const t of tries) {
+          const d = dsmAt(px + (t + R / 2) * nx, pz + (t + R / 2) * nz) - dsmAt(px + (t - R / 2) * nx, pz + (t - R / 2) * nz);
+          if (Math.abs(d) > Math.abs(best)) { best = d; bt = t; }
+        }
+        if (Math.abs(best) >= ROOF_STEP) ts.push(bt);
+      }
+      if (!tried || ts.length < OUTLINE_HIT * tried) continue;
+      ts.sort((a, b) => a - b);
+      const t0 = ts[ts.length >> 1];
+      for (let i = 0; i < m; i++) {
+        const qx = ax + (i + 0.5) * ds * ex + t0 * nx, qz = az + (i + 0.5) * ds * ez + t0 * nz;
+        if (qx < -C / 2 || qx >= C / 2 || qz < -C / 2 || qz >= C / 2) continue;  // the neighbor chunk's
+        const s = dsmAt(qx + R * nx, qz + R * nz) >= dsmAt(qx - R * nx, qz - R * nz) ? 1 : -1;  // which side is the roof
+        const kr = cellAt(qx + s * R * nx, qz + s * R * nz), kf = cellAt(qx - 1.5 * s * R * nx, qz - 1.5 * s * R * nz);
+        if (kr < 0 || kf < 0 || !roof[kr]) continue;
+        const top = dsm[kr], bot = Math.max(dsm[kf], dtm[kr]);
+        if (top - bot < ROOF_STEP) continue;
+        lines.push(qx, qz, ex, ez, ds, bot, top, qx + 1.5 * s * R * nx, qz + 1.5 * s * R * nz);
+        const kq = cellAt(qx, qz);
+        covered[kr] = 1;
+        if (kq >= 0) for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) covered[kq + dr * G + dc] = 1;
+      }
+    }
+  }
+  let nOutline = 0;
+  for (let t = 0; t < lines.length; t += 9) nOutline += Math.max(1, Math.round((lines[t + 6] - lines[t + 5]) / sp));
+
   // the foot of a wall, next to the edge or a cell further out at a few returns per m²: ground, or a lower
   // roof. Unclassified returns at ground level (water the survey left unclassified) are neither; with no
   // ground class in the survey at all, any return will do.
   const footing = k => flags[k] & HIT && !(flags[k] & WET) && (!hasGround || flags[k] & GROUND || dsm[k] - dtm[k] >= ROOF_STEP);
   for (let r = lo; r < hi; r++) for (let c = lo; c < hi; c++) {
     const k = r * G + c;
-    if (!roof[k]) continue;
+    if (!roof[k] || covered[k]) continue;
     for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nb = k + dr * G + dc, nb2 = nb + dr * G + dc, foot = footing(nb) ? nb : footing(nb2) ? nb2 : -1;
       if (foot < 0) continue;
       if (dsm[foot] < dsm[k] - ROOF_STEP) walls.push(k, dc, dr, Math.max(dsm[foot], dtm[k]), dsm[k]);
     }
   }
-  let nWall = 0;
+  let nWall = nOutline;  // outline walls are walls too, packed after the curtains
   for (let t = 0; t < walls.length; t += 5) nWall += Math.max(1, Math.round((walls[t + 4] - walls[t + 3]) / sp));
 
   const cap = Math.ceil(Math.max(1, nVox + nWall + nSheet) / 2048) * 2048;  // Spark textures are 2048 splats wide
@@ -489,6 +549,15 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
            dc ? sn : sa, sv, dc ? sa : sn, 0, 0, 0, 1, 230, rgb[0] * 0.6, rgb[1] * 0.6, rgb[2] * 0.6);
     }
   }
+  for (let t = 0; t < lines.length; t += 9) {  // each a thin column of splats along its edge (a turn about y)
+    const ex = lines[t + 2], ez = lines[t + 3], bot = lines[t + 5], top = lines[t + 6], half = Math.atan2(-ez, ex) / 2;
+    const m = Math.max(1, Math.round((top - bot) / sp)), step = (top - bot) / m;
+    color(lines[t + 7], lines[t + 8], R, rgb);
+    for (let i = 0; i < m; i++) {
+      pack(packed, s++, lines[t], bot + (i + 0.5) * step - yb, lines[t + 1], 0.6 * lines[t + 4], 0.6 * step, 0.04,
+           0, Math.sin(half), 0, Math.cos(half), 230, rgb[0] * 0.6, rgb[1] * 0.6, rgb[2] * 0.6);
+    }
+  }
   for (let t = 0; t < nSheet; t++) {  // each sheet return, moved onto its plane
     const i = onSheet[2 * t], kc = onSheet[2 * t + 1], P = sheet[kc].V, d = sheetD[t], sg = sheetSig(kc);
     const x = u[i] - d * P[0] - C / 2, yy = hh[i] - d * P[3] + h0, z = w[i] - d * P[6] - C / 2;
@@ -511,7 +580,7 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules}) {
   let ytop = -Infinity;
   for (let k = 0; k < N; k++) if (dsm[k] > ytop) ytop = dsm[k];
   return {
-    packed, count: s, nVox, nWall, nSheet, verts, aux, yb, empty, hasGround, points: n, added,
+    packed, count: s, nVox, nWall, nOutline, nSheet, verts, aux, yb, empty, hasGround, points: n, added,
     yMin: empty ? 0 : ylo - 1, yMax: empty ? 0 : ytop,
     transfer: [packed.buffer, verts.buffer, aux.buffer],
   };

@@ -80,7 +80,7 @@ async function follow() {
       if (ts.length && !open.length) {
         for (const {key, status: s} of ts) {
           console.log(s.stage === 'done'
-            ? `tile ${key}: ready in ${secs(s.ms)} · ${s.density.toFixed(1)} returns/m² · ${s.V} m voxels · ${fmt(s.points)} returns decoded → ${fmt(s.splats)} splats (${fmt(s.walls || 0)} on walls, ${fmt(s.sheets || 0)} on sheets) · ${s.cached}/${s.chunksTotal} chunks from the cache`
+            ? `tile ${key}: ready in ${secs(s.ms)} · ${s.density.toFixed(1)} returns/m² · ${s.V} m voxels · ${fmt(s.points)} returns decoded → ${fmt(s.splats)} splats (${fmt(s.walls || 0)} on walls${s.outlines ? `, ${fmt(s.outlines)} of them on building outlines` : ''}, ${fmt(s.sheets || 0)} on sheets) · ${s.cached}/${s.chunksTotal} chunks from the cache`
             : `tile ${key}: ${s.stage}${s.error ? ` (${s.error})` : ''}`);
         }
         return ts.every(t => t.status.stage === 'done');
