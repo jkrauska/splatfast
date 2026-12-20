@@ -24,13 +24,17 @@ export async function cachedFetch(url, maxAge = Infinity, onBytes) {
   return stamped;
 }
 
+/** url with the file name's dashes as %2D: ad blockers' EasyList rule -300-250. (a banner size) blocks
+ *  EPT node 9-344-300-250 and its like; S3 decodes the name back. Same copy in lidar-worker.js. */
+export const adSafe = url => url.replace(/[^/]*$/, f => f.replaceAll('-', '%2D'));
+
 // a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those
 const RETRY_MS = [500, 2000, 5000];
 async function fetchRetry(url, read) {
   for (let i = 0; ; i++) {
     let res = null;
     try {
-      res = await fetch(url);
+      res = await fetch(adSafe(url));
       if (res.ok) return await read(res);
     } catch (err) {  // network error, on the request or while reading the body
       if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`, {cause: err});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCoords } from '../web/sources.js';
+import { parseCoords, adSafe } from '../web/sources.js';
 
 const near = (got, lat, lon, q) => {
   assert.ok(got, `no coordinates in “${q}”`);
@@ -30,4 +30,11 @@ test('not coordinates', () => {
   for (const q of ['brokyln bridge', 'old faithful', 'Pier 39', '1600 Pennsylvania Ave', 'news', '29.9', '29.9 N 30.1 S',
     '1 2 3', '95, 200', '29°75\'N 90°W', 'https://example.com/page'])
     assert.equal(parseCoords(q), null, `“${q}”`);
+});
+
+test('EPT file names out of ad blockers\' reach, folders untouched', () => {
+  const base = 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/';
+  assert.equal(adSafe(`${base}ept-data/9-344-300-250.laz`), `${base}ept-data/9%2D344%2D300%2D250.laz`);  // EasyList: -300-250.
+  assert.equal(adSafe(`${base}ept-hierarchy/9-344-300-250.json`), `${base}ept-hierarchy/9%2D344%2D300%2D250.json`);
+  assert.equal(adSafe(`${base}ept.json`), `${base}ept.json`);
 });

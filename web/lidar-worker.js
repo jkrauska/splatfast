@@ -12,13 +12,16 @@ importScripts(LAZPERF + 'laz-perf.js', 'fit.js');
 const lazPerf = createLazPerf({locateFile: f => LAZPERF + f});
 const NOISE = c => c === 7 || c === 18;
 
+// sources.js's adSafe (a classic worker can't import it): ad blockers block EPT nodes like 9-344-300-250
+const adSafe = url => url.replace(/[^/]*$/, f => f.replaceAll('-', '%2D'));
+
 // a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those
 const RETRY_MS = [500, 2000, 5000];
 async function fetchRetry(url, read) {
   for (let i = 0; ; i++) {
     let res = null;
     try {
-      res = await fetch(url);
+      res = await fetch(adSafe(url));
       if (res.ok) return await read(res);
     } catch (err) {  // network error, on the request or while reading the body
       if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`, {cause: err});
