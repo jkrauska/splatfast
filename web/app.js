@@ -4,7 +4,7 @@ import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
 import { Tile, DETAIL } from './tile.js';
 import { PRESETS } from './presets.js';
-import { geocode, lonLat, mercator } from './sources.js';
+import { geocode, lonLat, mercator, parseCoords } from './sources.js';
 import './fit.js';
 
 const $ = id => document.getElementById(id);
@@ -21,8 +21,12 @@ async function resolvePlace() {
   }
   const preset = PRESETS.find(p => p.id === (q || 'alamo-square') || p.label === q);
   if (preset) return preset;
-  const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (m) return {label: q, lat: +m[1], lon: +m[2]};
+  const c = parseCoords(q);
+  if (c) return {label: `${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`, ...c};
+  // a preset by part of its name, any case or accents: "old faithful", "haleakala"
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim(), nq = norm(q);
+  const named = nq.length >= 4 && PRESETS.find(p => ` ${norm(p.label)} `.includes(` ${nq} `));
+  if (named) return named;
   $('status').textContent = `looking up “${q}” on OpenStreetMap…`;
   return geocode(q);
 }

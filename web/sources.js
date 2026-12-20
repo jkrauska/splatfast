@@ -33,7 +33,7 @@ async function fetchRetry(url, read) {
       res = await fetch(url);
       if (res.ok) return await read(res);
     } catch (err) {  // network error, on the request or while reading the body
-      if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`);
+      if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`, {cause: err});
     }
     if (res && !res.ok && (i === RETRY_MS.length || res.status < 500 && res.status !== 429)) throw new Error(`${res.status} fetching ${url}`);
     await new Promise(r => setTimeout(r, RETRY_MS[i]));
@@ -152,10 +152,71 @@ export async function lidarFor(box, log) {
   return found.filter(f => f && f.nodes.length);
 }
 
-/** Label and lat/lon for free text, via OpenStreetMap Nominatim. */
+const NUM = String.raw`[-+]?\d+(?:\.\d+)?`;
+
+/** {lat, lon} from coordinates as people write them, else null: decimal or degrees, minutes and seconds,
+ *  signed or with N/S/E/W (which wins over a sign, so "90.06° W" and "-90.06° W" agree), either order when
+ *  lettered, or a map link with them in it (Google's @lat,lon, ?q=, splatfast's ?at=). */
+export function parseCoords(q) {
+  if (/^https?:\/\//i.test(q.trim())) {
+    let s = q;
+    try { s = decodeURIComponent(q); } catch {}
+    const m = s.match(new RegExp(String.raw`(?:@|[?&#](?:at|q|ll|query|center)=)(${NUM}),\s*(${NUM})`));
+    return m && inRange(+m[1], +m[2]);
+  }
+  const s = q.trim().replace(/[−–]/g, '-').replace(/[′’‘`]/g, "'").replace(/[″“”]|''/g, '"').replace(/º|˚|\bdeg(?:rees?)?\b/gi, '°');
+  if (!/^[\d\s.,;+\-°'"NSEW]*$/i.test(s)) return null;
+  const parts = [], UNIT = {'': 0, '°': 0, "'": 1, '"': 2};
+  let cur = null, pending = null, sep = false;
+  for (const [, num, unit, hemi, comma] of s.matchAll(new RegExp(String.raw`(${NUM})\s*([°'"]?)|([NSEW])|([,;])`, 'gi'))) {
+    if (comma) { sep = true; continue; }
+    if (hemi) {  // a letter after a number is its own, unless a comma came between or it has one: then the next's
+      const h = hemi.toUpperCase();
+      if (cur && !cur.hemi && !sep) cur.hemi = h;
+      else pending = h;
+      continue;
+    }
+    const u = UNIT[unit];
+    if (u > 0 && cur && u > cur.unit && !sep) {  // minutes or seconds of the current number
+      if (+num >= 60 || num.startsWith('-') || num.startsWith('+')) return null;
+      cur.v += +num / 60 ** u;
+      cur.unit = u;
+      continue;
+    }
+    if (u > 0) return null;
+    cur = {v: Math.abs(+num), neg: num.startsWith('-'), unit: 0, hemi: pending};
+    parts.push(cur);
+    pending = null;
+    sep = false;
+  }
+  if (parts.length !== 2 || pending) return null;
+  const axis = p => p.hemi && ('NS'.includes(p.hemi) ? 'lat' : 'lon');
+  const val = p => p.hemi ? ('SW'.includes(p.hemi) ? -p.v : p.v) : p.neg ? -p.v : p.v;
+  let [a, b] = parts;
+  if (axis(a) === 'lon' || axis(b) === 'lat') [a, b] = [b, a];
+  if (axis(a) === 'lon' || axis(b) === 'lat') return null;  // both north/south, or both east/west
+  if (!a.hemi && !b.hemi && a.v > 90 && b.v <= 90) [a, b] = [b, a];
+  return inRange(val(a), val(b));
+}
+
+const inRange = (lat, lon) => Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? {lat, lon} : null;
+
+async function getJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} from ${new URL(url).host}`);
+  return res.json();
+}
+
+/** Label and lat/lon for free text: OpenStreetMap's Nominatim, then Photon, which forgives typos
+ *  ("brokyln bridge"). A US place among the top hits wins: that's where the LiDAR is. */
 export async function geocode(q) {
-  const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({q, format: 'jsonv2', limit: 1})}`;
-  const hits = await (await fetch(url)).json();
-  if (!hits.length) throw new Error(`no place found for “${q}”`);
-  return {label: hits[0].name || hits[0].display_name.split(',')[0], lat: +hits[0].lat, lon: +hits[0].lon};
+  const nom = await getJson(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({q, format: 'jsonv2', limit: 5, addressdetails: 1})}`)
+    .catch(err => { console.warn('Nominatim', err); return []; });
+  const n = nom.find(h => h.address?.country_code === 'us') || nom[0];
+  if (n) return {label: n.name || n.display_name.split(',')[0], lat: +n.lat, lon: +n.lon};
+  const {features} = await getJson(`https://photon.komoot.io/api/?${new URLSearchParams({q, limit: 5})}`);
+  const p = features.find(f => f.properties.countrycode === 'US') || features[0];
+  if (!p) throw new Error(`no place found for “${q}”`);
+  const {name, city, state} = p.properties;
+  return {label: [name, city || state].filter(Boolean).join(', '), lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0]};
 }

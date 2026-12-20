@@ -48,7 +48,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
 });
 const p = ctx.pages()[0] ?? await ctx.newPage();
 p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log(`  console ${m.type()}: ${m.text().split('\n')[0]}`); });
-p.on('pageerror', e => console.log(`  page error: ${e.message}`));
+p.on('pageerror', e => { failed = true; console.log(`  page error: ${e.message}`); });
 
 const t0 = Date.now(), at = () => `[${((Date.now() - t0) / 1e3).toFixed(0)} s]`;
 const secs = ms => `${(ms / 1e3).toFixed(ms < 10e3 ? 1 : 0)} s`;

@@ -1,4 +1,4 @@
-# Tests on every push and pull request; pushes to main then deploy web/ to splatfast.com.
+# Lint and tests on every push and pull request; pushes to main then deploy web/ to splatfast.com.
 # Needs the repo secret CLOUDFLARE_API_TOKEN (Cloudflare's "Edit Cloudflare Workers" token template).
 name: test and deploy
 on:
@@ -14,6 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
       - run: npm test
 
   deploy:

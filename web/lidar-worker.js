@@ -21,7 +21,7 @@ async function fetchRetry(url, read) {
       res = await fetch(url);
       if (res.ok) return await read(res);
     } catch (err) {  // network error, on the request or while reading the body
-      if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`);
+      if (i === RETRY_MS.length) throw new Error(`${err.message}: ${url}`, {cause: err});
     }
     if (res && !res.ok && (i === RETRY_MS.length || res.status < 500 && res.status !== 429)) throw new Error(`${res.status} fetching ${url}`);
     await new Promise(r => setTimeout(r, RETRY_MS[i]));
@@ -108,7 +108,7 @@ async function decode({url, frame: {X0, Y0, k}, grid: {x0, z0, C, n, M}, want}) 
   lp._free(pp); lp._free(fp); las.delete();
 
   // each return goes to every chunk whose margin-grown square holds it (up to four)
-  const span0 = (v, lo, hi) => [Math.max(0, Math.floor((v - M) / C)), Math.min(n - 1, Math.floor((v + M) / C))];
+  const span0 = v => [Math.max(0, Math.floor((v - M) / C)), Math.min(n - 1, Math.floor((v + M) / C))];
   const cnt = new Uint32Array(n * n);
   const each = (i, fn) => {
     const [c0, c1] = span0(X[i]), [r0, r1] = span0(Z[i]);

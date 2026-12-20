@@ -4,16 +4,19 @@ Gaussian-splat 3D scenes of any US place, built entirely in the browser from pub
 
 - **LiDAR**: USGS 3DEP, read by bounding box from the Entwine (EPT) copy on `s3://usgs-lidar-public`
 - **Imagery**: USDA NAIP COGs on Microsoft Planetary Computer (newest year covering the tile), else Esri World Imagery
-- **Places**: presets, `lat,lon`, or any name via OpenStreetMap Nominatim
+- **Places**: presets, coordinates (`29.959, -90.065`, `29.959° N, 90.065° W`, degrees-minutes-seconds, or a
+  Google Maps link), or any name via OpenStreetMap: Nominatim, then Photon, which forgives typos
 
 There is no backend. Everything is static files; any static host works. It is live at
 [splatfast.com](https://splatfast.com) as a Cloudflare Worker with static assets (`wrangler.jsonc`): every push
-to `main` runs the tests and deploys `web/` (`.github/workflows/deploy.yml`); `npm run deploy` does it by hand.
+to `main` runs lint and tests and deploys `web/` (`.github/workflows/deploy.yml`); `npm run deploy` does it by
+hand, also after lint and tests.
 
 ```bash
+npm install          # also turns on the pre-commit hook (.githooks): lint and tests before each commit
 npm start            # http://127.0.0.1:8000/
-npm test             # fitting math, in node
-npm install && npm run browse -- gateway-arch --view=-250,40,120,0,90,0 --interact
+npm run check        # ESLint (eslint.config.js), then the tests: fitting math and coordinate parsing, in node
+npm run browse -- gateway-arch --view=-250,40,120,0,90,0 --interact
 ```
 
 `npm run browse` loads a place in headless Chrome, using your installed Google Chrome. It prints each tile's
@@ -21,7 +24,7 @@ steps as they finish and the HUD stats, saves screenshots to `shots/` (flagging 
 `--interact` checks WASD, the ground clamp and clicking a neighbor tile. The full set of options is at the
 top of `tools/browse.mjs`. It exits nonzero if anything fails.
 
-URL parameters: `?q=gateway-arch` (a preset, a place name, or `lat,lon`), `&size=1000` (tile side, m),
+URL parameters: `?q=gateway-arch` (a preset, a place name, or coordinates), `&size=1000` (tile side, m),
 `&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|naip|esri`.
 The URL keeps the camera and the loaded tiles, so a view can be shared.
 

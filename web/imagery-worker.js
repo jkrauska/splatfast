@@ -158,14 +158,21 @@ async function esri({box, size, maxT}, say) {
   // the export times out past ~2048 px, so larger textures come in pieces
   const n = Math.max(1, T / 2048), P = T / n, [X0, Y0, X1, Y1] = box, w = (X1 - X0) / n, h = (Y1 - Y0) / n;
   const cv = new OffscreenCanvas(T, T), ctx = cv.getContext('2d');
-  let done = 0;
-  const progress = () => `Esri World Imagery: ${T} px texture, ${done}/${n * n} pieces`;
+  let done = 0, coarsest = P;
+  const progress = () => `Esri World Imagery: ${T} px texture, ${done}/${n * n} pieces${coarsest < P ? `, some at ${(size / n / coarsest).toFixed(2)} m/px` : ''}`;
   say(progress());
   await Promise.all(Array.from({length: n * n}, async (_, i) => {
     const r = Math.floor(i / n), c = i % n, bbox = [X0 + c * w, Y1 - (r + 1) * h, X0 + (c + 1) * w, Y1 - r * h];
-    const res = await fetch(`${ESRI}?bbox=${bbox.join(',')}&bboxSR=3857&imageSR=3857&size=${P},${P}&format=jpg&f=image`);
-    if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`${res.status} from Esri World Imagery`);
-    ctx.drawImage(await createImageBitmap(await res.blob()), c * P, r * P, P, P);
+    // where Esri lacks its finest levels (Haleakalā's summit) finer exports fail with a 500: ask for fewer pixels
+    for (let p = P; ; p /= 2) {
+      const res = await fetch(`${ESRI}?bbox=${bbox.join(',')}&bboxSR=3857&imageSR=3857&size=${p},${p}&format=jpg&f=image`);
+      if (res.ok && res.headers.get('content-type')?.startsWith('image/')) {
+        ctx.drawImage(await createImageBitmap(await res.blob()), c * P, r * P, P, P);
+        coarsest = Math.min(coarsest, p);
+        break;
+      }
+      if (p <= 256) throw new Error(`${res.status} from Esri World Imagery`);
+    }
     done++;
     say(progress(), true);
   }));
