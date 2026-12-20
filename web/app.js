@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
 import { Tile, DETAIL, errText } from './tile.js';
 import { PRESETS } from './presets.js';
 import { geocode, lonLat, mercator, parseCoords } from './sources.js';
+import { Trails } from './trails.js';
 import './fit.js';
 
 const $ = id => document.getElementById(id);
@@ -60,6 +62,10 @@ const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
+const labels = new CSS2DRenderer();  // trail and river names, over the canvas and under the panels
+labels.setSize(innerWidth, innerHeight);
+Object.assign(labels.domElement.style, {position: 'absolute', top: '0', pointerEvents: 'none'});
+renderer.domElement.after(labels.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb6c9);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 20000);
@@ -81,8 +87,11 @@ const app = {
   pool: new Pool('lidar-worker.js', Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))),
   imagery: new Pool('imagery-worker.js', 1, {type: 'module'}),
   tiles: new Map(),
-  tileChanged: tile => { dirtyInfo = true; if (tile.status.chunksDone) placeCamera(); refreshGhosts(); showCacheSize(); },
+  tileChanged: tile => { dirtyInfo = true; if (tile.status.chunksDone) placeCamera(); refreshGhosts(); showCacheSize(); trails.sync(); },
 };
+const TRAILS_KEY = 'splatfast-trails', trails = new Trails(app, heightAt);
+trails.setSize(innerWidth, innerHeight);
+trails.visible = localStorage.getItem(TRAILS_KEY) !== 'off';
 app.maxT = Math.min(renderer.capabilities.maxTextureSize, app.detail === 'low' ? 2048 : 4096);
 [app.version, app.imageryVersion] = versions ? await versions : [null, null];
 if (app.version) setTimeout(() => pruneCache().catch(err => console.warn('cache prune', err)), 5000);
@@ -326,6 +335,8 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  labels.setSize(innerWidth, innerHeight);
+  trails.setSize(innerWidth, innerHeight);
 });
 
 // ---------- HUD ----------
@@ -380,7 +391,15 @@ const changed = r => Object.fromEntries(Object.entries(r).filter(([k, v]) => v !
 const nChanged = Object.keys(changed(rules)).length;
 $('rules-changed').textContent = nChanged ? `· ${nChanged} changed from the defaults` : '';
 $('rules').open = nChanged > 0;
-$('credit-buildings').hidden = !rules.outlines;
+const showCredits = () => { $('credit-overture').hidden = !rules.outlines && !trails.visible; };
+showCredits();
+$('trails').checked = trails.visible;
+$('trails').addEventListener('change', e => {
+  trails.visible = e.target.checked;
+  if (e.target.checked) localStorage.removeItem(TRAILS_KEY);
+  else localStorage.setItem(TRAILS_KEY, 'off');
+  showCredits();
+});
 showRules(rules);
 $('rules').addEventListener('input', e => {
   if (e.target.type === 'range') e.target.nextElementSibling.value = e.target.value;
@@ -556,6 +575,7 @@ let last = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), {agl, speed} = step(dt);
   renderer.render(scene, camera);
+  labels.render(scene, camera);
   frames++;
   const now = performance.now();
   if (now - fpsT > 500) { fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; }
