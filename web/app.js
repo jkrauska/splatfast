@@ -42,6 +42,9 @@ try {
   place = await resolvePlace();
 } catch (err) {
   $('status').textContent = String(err.message || err);
+  $('burger-status').textContent = '· ✗';
+  document.body.classList.add('panel-open');  // on phones: show why, and the search box
+  $('burger').setAttribute('aria-expanded', true);
   throw err;
 }
 const sizes = [500, 750, 1000, 1250, 1500, 2000];
@@ -321,7 +324,7 @@ addEventListener('resize', () => {
 });
 
 // ---------- HUD ----------
-$('title').textContent = place.label;
+$('title').textContent = $('burger-place').textContent = place.label;
 document.title = `${place.label} · splatfast`;
 const form = $('search'), qIn = $('q');
 qIn.value = params.get('q') || place.id || place.label;
@@ -471,6 +474,9 @@ function renderInfo() {
       ${sv ? `<span class="dim">${esc(sv)}</span><br>` : ''}${img ? `<span class="dim">${esc(img)}</span><br>` : ''}${head}${steps.join('')}${report}</div>`);
   }
   $('tiles').innerHTML = rows.join('');
+  const ts = [...app.tiles.values()];  // for the folded panel's button
+  $('burger-status').textContent = ts.some(t => t.status.stage === 'failed') ? '· ✗ failed'
+    : ts.some(building) ? `· loading ${secs(now - Math.min(...ts.map(t => t.t0)))}` : '';
 }
 
 // ---------- loop ----------
@@ -526,7 +532,7 @@ renderer.setAnimationLoop(() => {
     if (frustum.intersectsBox(c.box)) inView += c.count;
   }
   $('stats').innerHTML = `<b>${fps.toFixed(0)}</b> fps<br>splats drawn <b>${fmt(spark.activeSplats || 0)}</b><br>`
-    + `in view ${fmt(inView)} / loaded ${fmt(loaded)}<br>tiles ${app.tiles.size} · height ${agl.toFixed(0)} m · ${speed.toFixed(0)} m/s`;
+    + `<span class="more">in view ${fmt(inView)} / loaded ${fmt(loaded)}<br></span>tiles ${app.tiles.size} · height ${agl.toFixed(0)} m · ${speed.toFixed(0)} m/s`;
   if (dirtyInfo || [...app.tiles.values()].some(building)) { dirtyInfo = false; renderInfo(); }  // live step timers
 });
 

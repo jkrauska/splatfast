@@ -33,6 +33,19 @@
   #menu[hidden], #menu [hidden] { display: none; }
   #menu button { text-align: left; cursor: pointer; }
   #menu a { color: #9fc6ff; padding: 3px 7px; }
+  #burger, #touch-help { display: none; }
+  /* phones: the panel folds behind a button and the credits shrink to a corner, so the scene gets the screen */
+  @media (max-width: 700px), (max-height: 500px) {
+    #burger { display: block; top: 8px; left: 8px; max-width: min(280px, calc(100% - 160px)); border: 0; padding: 7px 10px; font-size: 15px;
+      color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+    #left { display: none; top: 52px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 110px); }
+    body.panel-open #left { display: block; }
+    input, select, button { font-size: 16px; }  /* smaller and iOS zooms in on focus */
+    #stats { top: 8px; right: 8px; padding: 4px 8px; font-size: 11px; }
+    #stats .more, #help .keys, #help .wordy { display: none; }
+    #help { bottom: 6px; left: auto; right: 6px; max-width: calc(100% - 28px); padding: 3px 8px; font-size: 10px; }
+    #touch-help { display: block; margin-top: 6px; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -43,6 +56,10 @@
 </script>
 </head>
 <body>
+<button id="burger" class="panel" aria-controls="left" aria-expanded="false">☰ <span id="burger-place">splatfast</span> <span id="burger-status" class="dim">· loading</span></button>
+<script>  // inline: works while the app and its libraries are still downloading
+  document.getElementById('burger').onclick = e => e.currentTarget.setAttribute('aria-expanded', document.body.classList.toggle('panel-open'));
+</script>
 <div id="left" class="panel">
   <h1 id="title">splatfast</h1>
   <form id="search">
@@ -72,6 +89,7 @@
   </details>
   <div id="status">loading three.js and the Spark splat renderer (about 3 MB, from CDNs)…</div>
   <div id="tiles"></div>
+  <div id="touch-help" class="dim">drag: orbit · pinch: zoom · two fingers: pan · tap a gray square: load that neighbor</div>
 </div>
 <div id="stats" class="panel"></div>
 <div id="menu" class="panel" hidden>
@@ -82,11 +100,11 @@
   <a id="menu-map" target="_blank" rel="noopener" data-spot>Open in Google Maps</a>
 </div>
 <div id="help" class="panel">
-  drag: orbit · right-drag: pan · wheel: zoom · double-click: orbit there · W A S D: move and strafe · ←/→: turn ·
-  E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·
-  LiDAR: USGS 3DEP · imagery: USDA NAIP / Esri · map: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · <a href="#" id="clear-cache">clear cache</a>
+  <span class="keys">drag: orbit · right-drag: pan · wheel: zoom · double-click: orbit there · W A S D: move and strafe · ←/→: turn ·
+  E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·</span>
+  <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span> · <a href="#" id="clear-cache">clear cache</a>
 </div>
 <script type="module" src="app.js"
-  onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'"></script>
+  onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'; document.getElementById('burger-status').textContent = '· ✗ failed'"></script>
 </body>
 </html>
