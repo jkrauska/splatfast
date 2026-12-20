@@ -4,6 +4,7 @@ export const PRESETS = [
   {id: 'alamo-square', tested: true, label: 'Alamo Square (Painted Ladies), San Francisco', lat: 37.77636, lon: -122.43470, note: '2023, ~100/m²'},
   {id: 'oracle-park', tested: true, label: 'Oracle Park, San Francisco', lat: 37.77861, lon: -122.38947, note: '2023, ~68/m²'},
   {id: 'golden-gate-bridge', tested: true, label: 'Golden Gate Bridge (click north/south for the rest)', lat: 37.81829, lon: -122.47838, note: '2023, ~7/m²'},
+  {id: 'alcatraz', tested: true, label: 'Alcatraz Island, San Francisco', lat: 37.82670, lon: -122.42300, note: '2023, ~12/m²'},
   {id: 'disney-concert-hall', label: 'Walt Disney Concert Hall, Los Angeles', lat: 34.05543, lon: -118.24991, note: '2023, ~16/m²'},
   {id: 'hollywood-sign', tested: true, label: 'Hollywood Sign, Los Angeles', lat: 34.13410, lon: -118.32165, note: '2023, ~21/m²'},
   {id: 'griffith-observatory', label: 'Griffith Observatory, Los Angeles', lat: 34.11822, lon: -118.30029, note: '2023, ~24/m²'},
