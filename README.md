@@ -35,8 +35,10 @@ strafe, ←/→ turn, E/Space and Q/C go up and down, Shift is faster. The camer
 above the ground. Click a gray square to load that neighboring tile (up to 9; the farthest is dropped).
 Right-click the ground to share a link to that spot, which reopens centered there from the same angle, or to
 the current view. You can also copy its coordinates or open it in Google Maps.
-On a phone: drag to orbit, pinch to zoom, two fingers to pan, tap a gray square to load it. The panel folds
-behind ☰ (which shows the place and whether it's loading or failed) and the credits shrink to a corner.
+The ☰ button (the place, and whether it's loading or failed) folds the panel away; on desktop it starts open
+and remembers being closed.
+On a phone: drag to orbit, pinch to zoom, two fingers to pan, tap a gray square to load it. The panel starts
+folded and the credits shrink to a corner.
 The top right shows fps, splats drawn this frame, splats in view and loaded.
 A tile with a failed step gets a "copy error report" button: the URL, browser, GPU, code version, settings,
 surveys, every step with its timing, and the full error stacks (from the workers too), as text to paste.

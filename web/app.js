@@ -43,7 +43,7 @@ try {
 } catch (err) {
   $('status').textContent = String(err.message || err);
   $('burger-status').textContent = '· ✗';
-  document.body.classList.add('panel-open');  // on phones: show why, and the search box
+  document.body.classList.add('panel-open');  // even if folded: show why, and the search box
   $('burger').setAttribute('aria-expanded', true);
   throw err;
 }
@@ -326,7 +326,7 @@ addEventListener('resize', () => {
 });
 
 // ---------- HUD ----------
-$('title').textContent = $('burger-place').textContent = place.label;
+$('burger-place').textContent = place.label;
 document.title = `${place.label} · splatfast`;
 const form = $('search'), qIn = $('q');
 qIn.value = params.get('q') || place.id || place.label;

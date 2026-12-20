@@ -9,8 +9,10 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb6c9; font: 13px/1.45 system-ui, sans-serif; color: #e8ecef; }
   canvas { display: block; }
   .panel { position: absolute; padding: 8px 12px; border-radius: 6px; background: rgba(18, 22, 26, .74); }
-  #left { top: 10px; left: 10px; width: 360px; max-height: calc(100% - 80px); overflow: auto; }
-  #left h1 { margin: 0 0 6px; font-size: 15px; }
+  #burger { top: 10px; left: 10px; max-width: 360px; box-sizing: border-box; border: 0; padding: 7px 10px; font-size: 15px;
+    color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  #left { display: none; top: 52px; left: 10px; width: 360px; max-height: calc(100% - 122px); overflow: auto; }
+  body.panel-open #left { display: block; }
   #search { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
   #search input, #search #sight { flex: 1 1 100%; box-sizing: border-box; min-width: 0; }
   input, select, button { font: inherit; background: #263039; color: #e8ecef; border: 1px solid #44525e; border-radius: 4px; padding: 3px 6px; }
@@ -35,13 +37,11 @@
   #menu[hidden], #menu [hidden] { display: none; }
   #menu button { text-align: left; cursor: pointer; }
   #menu a { color: #9fc6ff; padding: 3px 7px; }
-  #burger, #touch-help { display: none; }
-  /* phones: the panel folds behind a button and the credits shrink to a corner, so the scene gets the screen */
+  #touch-help { display: none; }
+  /* phones: the panel starts folded and the credits shrink to a corner, so the scene gets the screen */
   @media (max-width: 700px), (max-height: 500px) {
-    #burger { display: block; top: 8px; left: 8px; max-width: min(280px, calc(100% - 160px)); border: 0; padding: 7px 10px; font-size: 15px;
-      color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-    #left { display: none; top: 52px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 110px); }
-    body.panel-open #left { display: block; }
+    #burger { top: 8px; left: 8px; max-width: min(280px, calc(100% - 160px)); }
+    #left { left: 8px; right: 8px; width: auto; max-height: calc(100% - 110px); }
     input, select, button { font-size: 16px; }  /* smaller and iOS zooms in on focus */
     #stats { top: 8px; right: 8px; padding: 4px 8px; font-size: 11px; }
     #stats .more, #help .keys, #help .wordy { display: none; }
@@ -63,10 +63,18 @@
 <body>
 <button id="burger" class="panel" aria-controls="left" aria-expanded="false">☰ <span id="burger-place">splatfast</span> <span id="burger-status" class="dim">· loading</span></button>
 <script>  // inline: works while the app and its libraries are still downloading
-  document.getElementById('burger').onclick = e => e.currentTarget.setAttribute('aria-expanded', document.body.classList.toggle('panel-open'));
+  { // the panel starts open on desktop unless closed there before, folded on phones
+    const b = document.getElementById('burger'), phone = () => matchMedia('(max-width: 700px), (max-height: 500px)').matches;
+    const show = open => { document.body.classList.toggle('panel-open', open); b.setAttribute('aria-expanded', open); };
+    show(!phone() && localStorage.getItem('splatfast-panel') !== 'closed');
+    b.onclick = () => {
+      const open = !document.body.classList.contains('panel-open');
+      show(open);
+      if (!phone()) localStorage.setItem('splatfast-panel', open ? 'open' : 'closed');
+    };
+  }
 </script>
 <div id="left" class="panel">
-  <h1 id="title">splatfast</h1>
   <form id="search">
     <select id="sight" title="landmarks already loaded and looked at"></select>
     <input id="q" list="presets" placeholder="landmark, US address, or lat,lon" autocomplete="off">
