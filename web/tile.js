@@ -128,6 +128,14 @@ export class Tile {
     const {S, n, C, app} = this, k = app.frame.k;
     const box = this.mercBox(this.x0, this.z0, this.x0 + S, this.z0 + S);
     const grown = this.mercBox(this.x0 - M, this.z0 - M, this.x0 + S + M, this.z0 + S + M);
+
+    const projects = await lidarFor(grown, {
+      step: t => this.step('lidar', t), note: t => this.note('lidar', t), warn: t => this.fail('lidar', t, false),
+    });
+    if (this.disposed) return;
+    if (!projects.length) throw new Error('no USGS 3DEP LiDAR covers this tile');
+
+    // imagery only once there is LiDAR to paint: without it the tile has nothing to show
     this.step('imagery', 'imagery: waiting for the imagery worker');
     const said = (text, same) => (same ? this.note('imagery', text) : this.step('imagery', text));
     this.imagery = app.imagery.run({box, size: S, maxT: app.maxT, mode: app.imageryMode, version: app.version}, [], said)
@@ -139,12 +147,6 @@ export class Tile {
         this.update({imagery: {error: String(err.message || err).split('\n')[0]}});
         return null;
       });
-
-    const projects = await lidarFor(grown, {
-      step: t => this.step('lidar', t), note: t => this.note('lidar', t), warn: t => this.fail('lidar', t, false),
-    });
-    if (this.disposed) return;
-    if (!projects.length) throw new Error('no USGS 3DEP LiDAR covers this tile');
 
     // how deep to read each survey's octree: the deepest level that stays near the detail target
     const target = DETAIL[app.detail] ?? DETAIL.high, tileArea = area(box) * k * k;
