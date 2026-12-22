@@ -278,7 +278,7 @@ renderer.domElement.addEventListener('dblclick', e => {  // orbit around the poi
 });
 const keys = new Set();
 addEventListener('keydown', e => {
-  if (e.target.closest('input, select')) return;
+  if (e.target.closest('input, select, dialog')) return;
   keys.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });

@@ -37,6 +37,16 @@
   #stats { top: 10px; right: 10px; text-align: right; font-variant-numeric: tabular-nums; pointer-events: none; }
   #help { bottom: 10px; left: 10px; right: 10px; text-align: center; color: #c9d1d7; pointer-events: none; }
   #help a { pointer-events: auto; color: #9fc6ff; }
+  #about { box-sizing: border-box; max-width: min(640px, calc(100% - 32px)); max-height: min(80vh, 760px); padding: 16px 22px; border: 1px solid #3a444d;
+    border-radius: 8px; background: #15191d; color: #d7dde2; font-size: 14px; line-height: 1.45; }
+  #about::backdrop { background: rgba(0, 0, 0, .55); }
+  #about h2 { margin: 0 0 8px; font-size: 18px; }
+  #about h3 { margin: 16px 0 4px; font-size: 14px; color: #fff; }
+  #about p, #about dl { margin: 6px 0; }
+  #about dt { margin-top: 8px; color: #fff; }
+  #about dd { margin: 2px 0 0 14px; }
+  #about a { color: #9fc6ff; }
+  #about .close { position: sticky; top: 0; float: right; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; }
   #menu { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
   #menu[hidden], #menu [hidden] { display: none; }
   #menu button { text-align: left; cursor: pointer; }
@@ -121,8 +131,61 @@
 <div id="help" class="panel">
   <span class="keys">drag: orbit · right-drag: pan · wheel: zoom · double-click: orbit there · W A S D: move and strafe · ←/→: turn ·
   E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·</span>
-  <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span><span id="credit-overture" hidden> · Overture Maps</span> · <a href="#" id="clear-cache">clear cache</a>
+  <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span><span id="credit-overture" hidden> · Overture Maps</span> · <a href="#" id="clear-cache">clear cache</a> · <a href="#about" id="about-open">about</a>
 </div>
+<dialog id="about" aria-labelledby="about-title">
+  <form method="dialog"><button class="close" aria-label="close">✕</button></form>
+  <h2 id="about-title">About splatfast</h2>
+  <p>splatfast builds 3D Gaussian-splat scenes of places in the US, right in your browser, from public LiDAR and
+    aerial imagery. There is no server doing the work: your browser reads the data straight from the public
+    sources below, fits the splats itself, and keeps what it downloaded in its own cache.</p>
+  <p><b>Non-commercial.</b> This is a free hobby project: no ads, no accounts, no analytics, nothing for sale.
+    It is not affiliated with or endorsed by any of the data providers below.</p>
+
+  <h3>Code</h3>
+  <p>MIT license, © 2026 Joel Krauska: <a href="https://github.com/jkrauska/splatfast" target="_blank" rel="noopener">github.com/jkrauska/splatfast</a>.
+    It runs on <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT),
+    <a href="https://sparkjs.dev" target="_blank" rel="noopener">Spark</a> (MIT),
+    <a href="https://github.com/hobuinc/laz-perf" target="_blank" rel="noopener">laz-perf</a> (Apache-2.0),
+    <a href="https://geotiffjs.github.io" target="_blank" rel="noopener">geotiff.js</a> (MIT),
+    <a href="https://github.com/protomaps/PMTiles" target="_blank" rel="noopener">PMTiles</a>,
+    <a href="https://github.com/mapbox/vector-tile-js" target="_blank" rel="noopener">vector-tile</a> and
+    <a href="https://github.com/mapbox/pbf" target="_blank" rel="noopener">pbf</a> (BSD-3-Clause).</p>
+
+  <h3>Data</h3>
+  <p>Each source keeps its own terms; splatfast uses them non-commercially and with attribution.</p>
+  <dl>
+    <dt>LiDAR: <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3D Elevation Program</a></dt>
+    <dd>Public domain. Read from the cloud-optimized (EPT) copy on the
+      <a href="https://registry.opendata.aws/usgs-lidar/" target="_blank" rel="noopener">AWS Open Data registry</a>;
+      the 3DEP elevation index lists surveys that aren't in that copy.</dd>
+    <dt>Imagery: <a href="https://naip-usdaonline.hub.arcgis.com" target="_blank" rel="noopener">USDA NAIP</a></dt>
+    <dd>Public domain. Read from <a href="https://planetarycomputer.microsoft.com/dataset/naip" target="_blank" rel="noopener">Microsoft Planetary Computer</a>.</dd>
+    <dt>Imagery where NAIP has none: Esri World Imagery</dt>
+    <dd>Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community. Under
+      <a href="https://www.esri.com/en-us/legal/terms/full-master-agreement" target="_blank" rel="noopener">Esri's terms of use</a>.</dd>
+    <dt>Map, place search: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></dt>
+    <dd>© OpenStreetMap contributors, under the ODbL. Map tiles and Nominatim search follow the OSM Foundation's
+      <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener">tile</a> and
+      <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> usage policies;
+      <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot is the fallback search.</dd>
+    <dt>Buildings, trails, rivers: <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></dt>
+    <dd>Under the <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">ODbL and CDLA Permissive 2.0</a>;
+      includes © OpenStreetMap contributors.</dd>
+  </dl>
+
+  <h3>Your data</h3>
+  <p>Downloaded LiDAR, imagery and fitted scenes stay in your browser's cache (“clear cache” empties it); the
+    places you opened and your settings stay in its local storage. Place searches go to OpenStreetMap's and
+    komoot's geocoders; everything else goes to the sources above.</p>
+  <p class="dim">Scenes are approximate reconstructions, provided as is: not for navigation, surveying or safety decisions.</p>
+</dialog>
+<script>  // inline, like the ☰ button: the about box works even if the app can't load
+  { const d = document.getElementById('about');
+    document.getElementById('about-open').onclick = e => { e.preventDefault(); d.showModal(); };
+    d.onclick = e => { if (e.target === d) d.close(); };  // a click on the backdrop
+    if (location.hash === '#about') d.showModal(); }
+</script>
 <script type="module" src="app.js"
   onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'; document.getElementById('burger-status').textContent = '· ✗ failed'"></script>
 </body>

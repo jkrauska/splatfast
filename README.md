@@ -98,7 +98,8 @@ aren't supported yet.
 
 ## License
 
-The code is MIT licensed (see `LICENSE`). The data it reads keeps its own terms: USGS 3DEP LiDAR and USDA NAIP
+The code is MIT licensed (see `LICENSE`); splatfast is a non-commercial project, and the site's "about" box
+(`/#about`) lists every source and library with its terms. The data it reads keeps its own terms: USGS 3DEP LiDAR and USDA NAIP
 imagery are public domain; Esri World Imagery is under Esri's terms of use; OpenStreetMap map tiles, geocoding and
 the trails and rivers are © OpenStreetMap contributors under the ODbL, and follow the OSM Foundation's tile and
 Nominatim usage policies; Overture Maps data is under the ODbL and CDLA Permissive 2.0.
