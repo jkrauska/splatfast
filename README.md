@@ -95,3 +95,10 @@ files on `rockyweb.usgs.gov`, which sends no CORS headers. A tile with no EPT Li
 what USGS has there, from the 3DEP elevation index, with links to the files. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
 are sparse. Canada's NRCan point clouds (`s3://canelevation-lidar-point-clouds`, COPC, CORS-enabled)
 aren't supported yet.
+
+## License
+
+The code is MIT licensed (see `LICENSE`). The data it reads keeps its own terms: USGS 3DEP LiDAR and USDA NAIP
+imagery are public domain; Esri World Imagery is under Esri's terms of use; OpenStreetMap map tiles, geocoding and
+the trails and rivers are © OpenStreetMap contributors under the ODbL, and follow the OSM Foundation's tile and
+Nominatim usage policies; Overture Maps data is under the ODbL and CDLA Permissive 2.0.
