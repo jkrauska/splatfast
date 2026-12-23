@@ -27,6 +27,10 @@ top of `tools/browse.mjs`. It exits nonzero if anything fails.
 URL parameters: `?q=gateway-arch` (a preset, a place name, or coordinates), `&size=1000` (tile side, m: 100 to 2000; always 100 on phones and tablets, which crash on bigger tiles),
 `&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|naip|esri`.
 The URL keeps the camera and the loaded tiles, so a view can be shared.
+Scenes take memory: 1 km at high detail can peak at 4.6 GB, 500 m at low detail at about 1.1 GB. Where the browser
+reports the device's memory (Chrome, Edge and other Chromium browsers), 8 GB or less opens smaller scenes by default
+(500 m, low detail on a 4 GB Chromebook), keeps at most 2 tiles above 100 m, and asks before loading a link that
+may not fit. Two CPU cores or fewer, or no graphics chip, also mean smaller scenes. The panel says why.
 "trails & rivers" draws OpenStreetMap trails (orange) and rivers and streams (blue), from Overture Maps' tiles,
 on each loaded tile's ground over the splats, with their names; it's remembered per browser.
 The Locations menu lists the tested presets, then the last 8 places you opened in this browser that aren't
@@ -36,7 +40,7 @@ within 500 m of a tested one or of each other.
 
 Drag to orbit, right-drag to pan, wheel to zoom, double-click to orbit around a point. W A S D move and
 strafe, ←/→ turn, E/Space and Q/C go up and down, Shift is faster. The camera never goes below 1.7 m
-above the ground. Click a gray square to load that neighboring tile (up to 9; the farthest is dropped).
+above the ground. Click a gray square to load that neighboring tile (up to 9, fewer on small devices; the farthest is dropped).
 Right-click the ground to share a link to that spot, which reopens centered there from the same angle, or to
 the current view. You can also copy its coordinates or open it in Google Maps.
 The ☰ button (the place, and whether it's loading or failed) folds the panel away; on desktop it starts open

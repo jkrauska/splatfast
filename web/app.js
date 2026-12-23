@@ -7,12 +7,12 @@ import { Tile, DETAIL, errText } from './tile.js';
 import { PRESETS } from './presets.js';
 import { geocode, lonLat, mercator, parseCoords } from './sources.js';
 import { Trails } from './trails.js';
+import { advise, need, thisDevice } from './device.js';
 import './fit.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const EYE = 1.7;  // m: the camera never goes lower than this above the ground
-const MAX_TILES = 9;
 const fmt = n => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
 // ---------- where ----------
@@ -42,7 +42,9 @@ const versions = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worke
   .then(texts => Promise.all([hash(texts), hash(texts.slice(-1))]));
 
 let place;
+const device = thisDevice();
 try {
+  if (!device.gpu) throw new Error('this browser can\'t draw 3D here: WebGL 2 is missing or turned off (check “use graphics acceleration” in its settings)');
   place = await resolvePlace();
 } catch (err) {
   $('status').textContent = String(err.message || err);
@@ -54,7 +56,26 @@ try {
 // touch-first devices (iPhone Safari) crash a tab well before a desktop runs out of memory
 const PHONE = matchMedia('(pointer: coarse)').matches;
 const sizes = PHONE ? [100] : [100, 500, 750, 1000, 1250, 1500, 2000];
-const S = sizes.includes(+params.get('size')) ? +params.get('size') : Math.min(place.size || 1000, sizes.at(-1));
+const advice = advise(device, sizes), limited = advice.small || advice.slow;
+let S = sizes.includes(+params.get('size')) ? +params.get('size') : limited ? advice.size : Math.min(place.size || 1000, sizes.at(-1));
+let detail = DETAIL[params.get('detail')] !== undefined ? params.get('detail') : advice.detail;
+let tilesAsked = (params.get('tiles') || '').split(';').filter(Boolean);
+$('device').textContent = advice.notes.join(' ');
+// asked for more than the device's memory should hold, often by a link from a bigger machine: ask before loading
+if (advice.tooBig(S, detail)) {
+  const gb = need(S, detail), dlg = $('heavy');
+  $('heavy-why').textContent = `${place.label} at ${S} m, ${detail} detail can take up to about ${gb.toFixed(1)} GB of memory. `
+    + `This device reports about ${device.memory} GB in all, so the tab may slow to a crawl or crash.`;
+  $('heavy-light').textContent = `Open it at ${advice.size} m, ${advice.detail} detail`;
+  $('burger-status').textContent = '· waiting for you';
+  dlg.showModal();
+  await new Promise(r => { dlg.addEventListener('close', r, {once: true}); });
+  if (dlg.returnValue !== 'anyway') {  // Escape too
+    if (S !== advice.size) tilesAsked = [];  // counted in tiles of the other size
+    ({size: S, detail} = advice);
+  }
+}
+const MAX_TILES = advice.small && S > 100 ? 2 : 9;
 const [X0, Y0] = mercator(place.lon, place.lat);
 
 // ---------- scene ----------
@@ -69,7 +90,7 @@ renderer.domElement.after(labels.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb6c9);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 20000);
-const spark = new SparkRenderer({renderer, lodSplatScale: 0.6});  // 1.5M splats drawn on a desktop, less on phones
+const spark = new SparkRenderer({renderer, lodSplatScale: limited ? 0.3 : 0.6});  // 0.6: 1.5M splats drawn on a desktop, less on phones
 scene.add(spark);
 
 // fitting rules: fit.js's defaults, overridden by the ones this browser saved
@@ -82,9 +103,9 @@ try {
 const app = {
   scene, renderer, S, rules,
   frame: {X0, Y0, k: Math.cos(place.lat * Math.PI / 180)},  // the scene is Web Mercator scaled to true meters at the origin
-  detail: DETAIL[params.get('detail')] !== undefined ? params.get('detail') : 'high',
+  detail,
   imageryMode: ['auto', 'naip', 'esri'].includes(params.get('imagery')) ? params.get('imagery') : 'auto',
-  pool: new Pool('lidar-worker.js', Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))),
+  pool: new Pool('lidar-worker.js', device.memory <= 4 ? 2 : Math.max(2, Math.min(8, (device.cores || 4) - 1))),  // each holds decoded LiDAR
   imagery: new Pool('imagery-worker.js', 1, {type: 'module'}),
   tiles: new Map(),
   tileChanged: tile => { dirtyInfo = true; if (tile.status.chunksDone) placeCamera(); refreshGhosts(); showCacheSize(); trails.sync(); },
@@ -462,7 +483,6 @@ addEventListener('unhandledrejection', e => pageError(`unhandled rejection: ${er
 
 function errorReport(t) {
   saveUrl();
-  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const {surveys, imagery, error, ...status} = t.status, ruleDiff = changed(rules), now = performance.now();  // error: in its step
   const indent = s => s.replace(/^/gm, '      ');
   return [
@@ -470,7 +490,8 @@ function errorReport(t) {
     `url: ${location.href}`,
     `code: ${app.version || 'no cache key (not a secure context)'}`,
     `browser: ${navigator.userAgent}`,
-    `gpu: ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`,
+    `device: ${device.platform || 'unknown platform'}, memory ${device.memory ? `about ${device.memory} GB` : 'not reported'}, `
+      + `${device.cores || '?'} cores, gpu ${device.gpu}, suggested ${advice.size} m ${advice.detail}`,
     `settings: ${S} m tiles, detail ${app.detail}, imagery ${app.imageryMode}, max texture ${app.maxT} px, `
       + `rules ${Object.keys(ruleDiff).length ? JSON.stringify(ruleDiff) : 'defaults'}`,
     '',
@@ -602,7 +623,7 @@ globalThis.splatfast = {
 
 $('status').textContent = '';
 loadTile(0, 0);
-for (const key of (params.get('tiles') || '').split(';').filter(Boolean)) {
+for (const key of tilesAsked.slice(0, MAX_TILES - 1)) {
   const [i, j] = key.split(',').map(Number);
   if (Number.isInteger(i) && Number.isInteger(j)) loadTile(i, j);
 }

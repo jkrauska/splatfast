@@ -28,7 +28,7 @@
   #rules button:disabled { opacity: .5; }
   .tile { margin-top: 6px; padding-top: 6px; border-top: 1px solid #3a4650; }
   .dim { color: #a9b3bb; }
-  #status { color: #ffd27a; }
+  #status, #device { color: #ffd27a; }
   .step { padding-left: 1.2em; text-indent: -1.2em; }
   .step.bad { color: #ff9a8a; }
   .step .link { text-indent: 0; }
@@ -47,6 +47,13 @@
   #about dd { margin: 2px 0 0 14px; }
   #about a { color: #9fc6ff; }
   #about .close { position: sticky; top: 0; float: right; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; }
+  #heavy { box-sizing: border-box; max-width: min(460px, calc(100% - 32px)); padding: 16px 22px; border: 1px solid #3a444d;
+    border-radius: 8px; background: #15191d; color: #d7dde2; font-size: 14px; line-height: 1.45; }
+  #heavy::backdrop { background: rgba(0, 0, 0, .55); }
+  #heavy h2 { margin: 0 0 8px; font-size: 18px; }
+  #heavy form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #heavy button { padding: 6px 12px; cursor: pointer; }
+  #heavy-light { background: #2c5f8a; border-color: #4f86b3; }
   #menu { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
   #menu[hidden], #menu [hidden] { display: none; }
   #menu button { text-align: left; cursor: pointer; }
@@ -116,6 +123,7 @@
     <label title="Overture Maps building outlines, each moved up to 3 m to where the LiDAR's roof drops off, get straight walls instead of stepped curtains; outlines where the LiDAR sees no roof edge get nothing"><input type="checkbox" name="outlines"> walls along building outlines (Overture)</label>
     <div><button type="button" id="rules-apply">apply and save</button> <button type="button" id="rules-reset">defaults</button></div>
   </details>
+  <div id="device"></div>
   <div id="status">loading three.js and the Spark splat renderer (about 3 MB, from CDNs)…</div>
   <div id="tiles"></div>
   <div id="touch-help" class="dim">drag: orbit · pinch: zoom · two fingers: pan · tap a gray square: load that neighbor</div>
@@ -133,6 +141,11 @@
   E/Space, Q/C: up, down · Shift: faster · click a gray square: load that neighbor · right-click: share a link ·</span>
   <span class="wordy">LiDAR: </span>USGS 3DEP · <span class="wordy">imagery: USDA </span>NAIP / Esri · <span class="wordy">map: </span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="wordy"> contributors</span><span id="credit-overture" hidden> · Overture Maps</span> · <a href="#" id="clear-cache">clear cache</a> · <a href="#about" id="about-open">about</a>
 </div>
+<dialog id="heavy" aria-labelledby="heavy-title">
+  <h2 id="heavy-title">This scene may be too big for this device</h2>
+  <div id="heavy-why"></div>
+  <form method="dialog"><button id="heavy-light" value="lighter" autofocus></button><button value="anyway">Load it anyway</button></form>
+</dialog>
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button class="close" aria-label="close">✕</button></form>
   <h2 id="about-title">About splatfast</h2>
