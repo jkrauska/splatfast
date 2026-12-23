@@ -28,6 +28,17 @@ export async function cachedFetch(url, maxAge = Infinity, onBytes) {
  *  EPT node 9-344-300-250 and its like; S3 decodes the name back. Same copy in lidar-worker.js. */
 export const adSafe = url => url.replace(/[^/]*$/, f => f.replaceAll('-', '%2D'));
 
+// the names S3 answers to for the EPT bucket; the survey index uses the first
+const EPT_HOSTS = ['s3-us-west-2.amazonaws.com/usgs-lidar-public', 's3.us-west-2.amazonaws.com/usgs-lidar-public',
+  'usgs-lidar-public.s3.amazonaws.com', 'usgs-lidar-public.s3.us-west-2.amazonaws.com'].map(h => `https://${h}/`);
+/** An EPT file's URL under each of the bucket's host names, starting from the i-th: S3 speaks HTTP/1.1, where a
+ *  browser opens about 6 connections per host name, so files spread over the names download about twice as fast. */
+export function mirrors(url, i) {
+  if (!url.startsWith(EPT_HOSTS[0])) return [url];
+  const path = url.slice(EPT_HOSTS[0].length);
+  return EPT_HOSTS.map((_, j) => EPT_HOSTS[(i + j) % EPT_HOSTS.length] + path);
+}
+
 // a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those
 const RETRY_MS = [500, 2000, 5000];
 async function fetchRetry(url, read) {
@@ -154,6 +165,22 @@ export async function lidarFor(box, log) {
   }));
   log.step(null);
   return found.filter(f => f && f.nodes.length);
+}
+
+const OVERTURE_CATALOG = 'https://stac.overturemaps.org/catalog.json';
+const OVERTURE_KNOWN = '2026-12-16.0';  // a release to try when the catalog can't be read
+/** Overture Maps releases to try, best first: the catalog's latest, its others from the newest, then the known one. */
+export function releasesIn(catalog) {
+  const all = (catalog.links || []).filter(l => l.rel === 'child').map(l => l.href.match(/\/(\d{4}-\d\d-\d\d\.\d+)\//)?.[1]);
+  return [...new Set([catalog.latest, ...all.sort().reverse(), OVERTURE_KNOWN])].filter(Boolean);
+}
+
+let releases = null;
+/** releasesIn the live catalog, kept for a day. Overture publishes monthly and deletes all but the last two. */
+export function overtureReleases() {
+  releases ??= cachedFetch(OVERTURE_CATALOG, 86400e3).then(r => r.json()).then(releasesIn)
+    .catch(err => { console.warn('Overture catalog', err); return [OVERTURE_KNOWN]; });
+  return releases;
 }
 
 const LIDAR_INDEX = 'https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/8/query';

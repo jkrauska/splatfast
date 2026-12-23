@@ -6,17 +6,15 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { PMTiles } from 'pmtiles';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { OVERTURE } from './buildings.js';
+import { overture } from './overture.js';
 
 const MERC = 20037508.342789244;
-const pm = theme => new PMTiles(`https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE}/${theme}.pmtiles`);
-const SOURCES = [  // archive, zoom, layer, which line features, and as what
-  {archive: pm('transportation'), z: 14, layer: 'segment', kind: p => p.subtype !== 'road' ? null
+const SOURCES = [  // theme, zoom, layer, which line features, and as what
+  {theme: 'transportation', z: 14, layer: 'segment', kind: p => p.subtype !== 'road' ? null
     : ['path', 'track', 'bridleway'].includes(p.class) || (p['@name'] && ['footway', 'steps', 'cycleway'].includes(p.class)) ? 'trail' : null},
-  {archive: pm('base'), z: 13, layer: 'water', kind: p => ['river', 'stream', 'canal'].includes(p.subtype) ? 'water' : null},
+  {theme: 'base', z: 13, layer: 'water', kind: p => ['river', 'stream', 'canal'].includes(p.subtype) ? 'water' : null},
 ];
 const STYLE = {trail: {color: 0xffb347, width: 2.5}, water: {color: 0x4fc3ff, width: 3}};
 const STEP = 2, LIFT = 0.6;  // m: drape sample spacing; height over the ground
@@ -46,8 +44,8 @@ function clipLine(a, x0, y0, x1, y1) {
 const tiles = new Map();  // `${source}/${x}/${y}` -> promise of [{kind, name, id, pts (Web Mercator x, y pairs)}]
 /** One vector tile's lines, clipped to the tile itself: its buffer repeats the neighbors'. */
 function tileLines(si, x, y) {
-  const {archive, z, layer, kind} = SOURCES[si], key = `${si}/${x}/${y}`, side = 2 * MERC / 2 ** z;
-  if (!tiles.has(key)) tiles.set(key, archive.getZxy(z, x, y).then(r => {
+  const {theme, z, layer, kind} = SOURCES[si], key = `${si}/${x}/${y}`, side = 2 * MERC / 2 ** z;
+  if (!tiles.has(key)) tiles.set(key, overture(theme).then(o => o.archive.getZxy(z, x, y)).then(r => {
     const L = r && new VectorTile(new PbfReader(new Uint8Array(r.data))).layers[layer], out = [];
     for (let f = 0; f < (L?.length || 0); f++) {
       const ft = L.feature(f), k = ft.type === 2 && kind(ft.properties);
@@ -130,7 +128,12 @@ export class Trails {
       this.byTile.set(t.key, e);
       trailLines(t.mercBox(t.x0, t.z0, t.x0 + t.S, t.z0 + t.S), this.app.frame)
         .then(lines => { if (this.byTile.get(t.key) === e) this.#build(e, lines); })
-        .catch(err => console.warn('trails', err));
+        .catch(err => {
+          console.warn('trails', err);
+          if (this.byTile.get(t.key) !== e) return;
+          t.step('trails', 'trails & rivers');
+          t.fail('trails', err);
+        });
     }
   }
 

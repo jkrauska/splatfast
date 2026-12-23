@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCoords, adSafe } from '../web/sources.js';
+import { parseCoords, adSafe, mirrors, releasesIn } from '../web/sources.js';
 
 const near = (got, lat, lon, q) => {
   assert.ok(got, `no coordinates in “${q}”`);
@@ -30,6 +30,22 @@ test('not coordinates', () => {
   for (const q of ['brokyln bridge', 'old faithful', 'Pier 39', '1600 Pennsylvania Ave', 'news', '29.9', '29.9 N 30.1 S',
     '1 2 3', '95, 200', '29°75\'N 90°W', 'https://example.com/page'])
     assert.equal(parseCoords(q), null, `“${q}”`);
+});
+
+test('an EPT file under each of its bucket\'s host names, a different one first each time', () => {
+  const path = 'CA_X/ept-data/9-1-2-3.laz', url = `https://s3-us-west-2.amazonaws.com/usgs-lidar-public/${path}`;
+  assert.deepEqual(mirrors(url, 0), [url, `https://s3.us-west-2.amazonaws.com/usgs-lidar-public/${path}`,
+    `https://usgs-lidar-public.s3.amazonaws.com/${path}`, `https://usgs-lidar-public.s3.us-west-2.amazonaws.com/${path}`]);
+  assert.equal(new Set([4, 5, 6, 7].map(i => mirrors(url, i)[0])).size, 4);
+  assert.deepEqual(mirrors('https://example.com/a.laz', 3), ['https://example.com/a.laz']);
+});
+
+test('Overture releases: the catalog\'s latest, then newest first, then the known one', () => {
+  const child = r => ({rel: 'child', href: `https://stac.overturemaps.org/${r}/catalog.json`});
+  const links = [{rel: 'root', href: 'https://stac.overturemaps.org/catalog.json'}, child('2027-02-17.0'), child('2027-03-17.0')];
+  assert.deepEqual(releasesIn({latest: '2027-03-17.0', links}), ['2027-03-17.0', '2027-02-17.0', '2026-12-16.0']);
+  assert.deepEqual(releasesIn({links}), ['2027-03-17.0', '2027-02-17.0', '2026-12-16.0']);
+  assert.deepEqual(releasesIn({}), ['2026-12-16.0']);
 });
 
 test('EPT file names out of ad blockers\' reach, folders untouched', () => {

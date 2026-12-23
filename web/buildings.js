@@ -1,13 +1,10 @@
-/* Building outlines for the "outlines" splat rule: Overture Maps' buildings PMTiles (vector tiles in one
- * file on a public, CORS-enabled bucket, read by range requests), the building layer at zoom 14, where a
- * tile is about 2 km across. Each ring edge comes out once, as a segment in the scene frame.
+/* Building outlines for the "outlines" splat rule: Overture Maps' buildings tiles, the building layer at zoom
+ * 14, where a tile is about 2 km across. Each ring edge comes out once, as a segment in the scene frame.
  */
-import { PMTiles } from 'pmtiles';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
+import { overture } from './overture.js';
 
-export const OVERTURE = '2026-12-16.0';  // release; Overture drops old ones after a few months
-const archive = new PMTiles(`https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE}/buildings.pmtiles`);
 const Z = 14, MERC = 20037508.342789244, SIDE = 2 * MERC / 2 ** Z;
 
 /** Segment a-b clipped to [0, E] x [0, E] (Liang-Barsky), or null. */
@@ -27,7 +24,7 @@ const tiles = new Map();  // `${x}/${y}` -> promise of Web Mercator segments (x0
  *  and a wall two buildings share (row houses) kept once. */
 function tileEdges(x, y) {
   const key = `${x}/${y}`;
-  if (!tiles.has(key)) tiles.set(key, archive.getZxy(Z, x, y).then(r => {
+  if (!tiles.has(key)) tiles.set(key, overture('buildings').then(o => o.archive.getZxy(Z, x, y)).then(r => {
     const layer = r && new VectorTile(new PbfReader(new Uint8Array(r.data))).layers.building, out = [], seen = new Set();
     for (let f = 0; f < (layer?.length || 0); f++) {
       const ft = layer.feature(f), E = layer.extent;

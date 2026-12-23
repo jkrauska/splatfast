@@ -67,10 +67,13 @@ browser (not in shared links) and reloads in place:
   LiDAR's roof drops off, staying straight, and only gets a wall where the drop is there, so empty lots, newer
   buildings and trees get none. Outlines come from Overture's buildings PMTiles, read by range requests.
 
+Overture publishes a release a month and deletes old ones, so trails and outlines use the latest in its catalog.
+
 ## How it works
 
 A tile is split into 250 m chunks. Each chunk reads its LiDAR with an 8 m margin, so ground and roof
-edges match its neighbors'. LAZ is decoded in workers with laz-perf. EPT files are kept in Cache Storage. So are fitted chunks and each tile's
+edges match its neighbors'. LAZ is decoded in workers with laz-perf. Downloads are spread over the bucket's four host names, because
+browsers open only about 6 connections to each: more than twice as fast as one. EPT files are kept in Cache Storage. So are fitted chunks and each tile's
 imagery (as WebP), keyed by a hash of the code that makes them (for imagery, only the imagery worker's), so a place
 loaded before comes back without downloading, decoding or fitting anything. After a deploy, chunks are refitted from
 the cached LiDAR, and entries from older code are deleted. "clear cache" (with the stored size) empties all three.

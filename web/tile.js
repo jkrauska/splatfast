@@ -7,7 +7,8 @@
  */
 import * as THREE from 'three';
 import { PackedSplats, SplatMesh } from '@sparkjsdev/spark';
-import { lidarFor, lidarCatalog } from './sources.js';
+import { lidarFor, lidarCatalog, mirrors } from './sources.js';
+import { overture } from './overture.js';
 
 export const DETAIL = {low: 8, medium: 25, high: 70, max: Infinity};  // returns per m² to aim for
 export const CHUNK = 250;
@@ -69,7 +70,7 @@ export class Tile {
     app.scene.add(this.group);
     this.chunks = new Array(this.n * this.n).fill(null);
     this.status = {stage: 'finding LiDAR', nodes: 0, nodesDone: 0, bytes: 0, fetched: 0, chunksDone: 0, cached: 0, points: 0, splats: 0, waiting: 0};
-    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery' | 'buildings', text, t0, t1 once finished, bad,
+    // what the tile is doing, for the panel: {track: 'lidar' | 'imagery' | 'buildings' | 'trails', text, t0, t1 once finished, bad,
     // detail: a failure's full text, stacks and all}
     this.steps = [];
     this.t0 = performance.now();
@@ -231,9 +232,11 @@ export class Tile {
     const planned = [...plan.keys()].filter(ci => plan[ci]);
     Object.assign(this.status, {stage: 'reading LiDAR', density, V, surveys: [...used.values()], chunksTotal: planned.length});
 
-    // a chunk fitted before by the same code, for the same place, settings and surveys, comes from Cache Storage
+    // a chunk fitted before by the same code, for the same place, settings, surveys and outlines, comes from Cache Storage
+    const outlined = app.rules.outlines && app.version ? [await overture('buildings').then(o => o.release, () => 'no outlines')] : [];
+    if (this.disposed) return;
     const keys = plan.map((pl, ci) => app.version && pl && [app.version, app.frame.X0.toFixed(1), app.frame.Y0.toFixed(1), S, this.i, this.j, ci,
-      app.detail, app.imageryMode, app.maxT, V, JSON.stringify(app.rules), pl.main.ept.name, ...pl.extra.map(p => p.ept.name)].join('/'));
+      app.detail, app.imageryMode, app.maxT, V, JSON.stringify(app.rules), ...outlined, pl.main.ept.name, ...pl.extra.map(p => p.ept.name)].join('/'));
     if (app.version) {
       this.step('lidar', `chunk cache: checking ${planned.length} chunks`);
       const hits = await Promise.all(planned.map(ci => app.pool.run({op: 'load', key: keys[ci]})));
@@ -287,8 +290,8 @@ export class Tile {
     let next = 0;
     const worker = async () => {
       while (next < tasks.length && !this.disposed) {
-        const t = tasks[next++];
-        const r = await app.pool.run({op: 'decode', url: t.p.ept.nodeUrl(t.nd.key), frame: app.frame, grid, want: t.want});
+        const i = next++, t = tasks[i], url = t.p.ept.nodeUrl(t.nd.key);
+        const r = await app.pool.run({op: 'decode', url, from: mirrors(url, i), frame: app.frame, grid, want: t.want});
         if (this.disposed) return;
         for (const part of r.parts) parts[part.ci].push(part);
         const s = this.status;
@@ -301,7 +304,7 @@ export class Tile {
         }
       }
     };
-    await Promise.all(Array.from({length: app.pool.size * 2}, worker));
+    await Promise.all(Array.from({length: app.pool.size * 3}, worker));  // mostly downloads: 24 is 6 per host name
     await Promise.all(fits);
     await this.imagery;  // with every chunk from the cache, nothing else waited for it
     if (this.disposed) return;
@@ -341,9 +344,9 @@ export class Tile {
   async #outlines() {
     this.step('buildings', 'buildings: Overture Maps outlines');
     try {
-      const {buildingEdges, OVERTURE} = await import('./buildings.js');
+      const {buildingEdges} = await import('./buildings.js'), {release} = await overture('buildings');
       const {edges, tiles} = await buildingEdges(this.mercBox(this.x0 - M, this.z0 - M, this.x0 + this.S + M, this.z0 + this.S + M), this.app.frame);
-      if (!this.disposed) this.note('buildings', `buildings: ${edges.length / 4} outline edges from Overture Maps ${OVERTURE} (${tiles} map ${tiles === 1 ? 'tile' : 'tiles'})`);
+      if (!this.disposed) this.note('buildings', `buildings: ${edges.length / 4} outline edges from Overture Maps ${release} (${tiles} map ${tiles === 1 ? 'tile' : 'tiles'})`);
       this.step('buildings', null);
       return edges;
     } catch (err) {

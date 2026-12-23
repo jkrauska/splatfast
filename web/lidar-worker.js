@@ -1,8 +1,8 @@
 /* LiDAR worker: fetch and decode EPT nodes, and fit chunks (fit.js).
  *
- *   {op: 'decode', url, frame, grid, want}  one EPT node's returns, routed to the tile's chunks
- *   {op: 'fit', ..., key}                   SplatFit.fitChunk, kept in Cache Storage under key if given
- *   {op: 'load', key}                       a chunk fitted before, or null
+ *   {op: 'decode', url, from, frame, grid, want}  one EPT node's returns, routed to the tile's chunks
+ *   {op: 'fit', ..., key}                         SplatFit.fitChunk, kept in Cache Storage under key if given
+ *   {op: 'load', key}                             a chunk fitted before, or null
  *
  * USGS EPT is Web Mercator (EPSG:3857) with heights in meters. The scene frame is Web Mercator scaled
  * by k = cos(origin latitude) about the origin (X0, Y0): x east, z south, y the elevation.
@@ -15,10 +15,12 @@ const NOISE = c => c === 7 || c === 18;
 // sources.js's adSafe (a classic worker can't import it): ad blockers block EPT nodes like 9-344-300-250
 const adSafe = url => url.replace(/[^/]*$/, f => f.replaceAll('-', '%2D'));
 
-// a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those
+// a tile makes thousands of requests and one now and then drops or gets a 5xx: retry those, each time from the
+// next of the file's URLs
 const RETRY_MS = [500, 2000, 5000];
-async function fetchRetry(url, read) {
+async function fetchRetry(urls, read) {
   for (let i = 0; ; i++) {
+    const url = urls[i % urls.length];
     let res = null;
     try {
       res = await fetch(adSafe(url));
@@ -31,12 +33,12 @@ async function fetchRetry(url, read) {
   }
 }
 
-// EPT files never change once published: keep them in Cache Storage
+// EPT files never change once published: keep them in Cache Storage, under url whichever of from they came by
 const CACHE = 'splatfast-ept-v1';
-async function cachedBytes(url) {
+async function cachedBytes(url, from) {
   let cache = null;
   try { cache = await caches.open(CACHE); const hit = await cache.match(url); if (hit) return {buf: await hit.arrayBuffer(), hit: true}; } catch {}
-  const buf = await fetchRetry(url, res => res.arrayBuffer());
+  const buf = await fetchRetry(from, res => res.arrayBuffer());
   if (cache) cache.put(url, new Response(buf)).catch(() => {});
   return {buf, hit: false};
 }
@@ -84,9 +86,9 @@ onmessage = async ({data: m}) => {
 /** Returns of one node, in scene coordinates, split among the chunks that want them.
  *  grid: x0, z0 (tile's northwest corner), C (chunk size), n (chunks across), M (margin).
  *  want: Int8Array(n * n), the tag each chunk gives this node's returns, or -1 if it doesn't want them. */
-async function decode({url, frame: {X0, Y0, k}, grid: {x0, z0, C, n, M}, want}) {
+async function decode({url, from, frame: {X0, Y0, k}, grid: {x0, z0, C, n, M}, want}) {
   const lp = await lazPerf;
-  const {buf, hit} = await cachedBytes(url);
+  const {buf, hit} = await cachedBytes(url, from);
   const bytes = new Uint8Array(buf), h = new DataView(buf);
   const sx = h.getFloat64(131, true), sy = h.getFloat64(139, true), sz = h.getFloat64(147, true);
   const ox = h.getFloat64(155, true), oy = h.getFloat64(163, true), oz = h.getFloat64(171, true);
