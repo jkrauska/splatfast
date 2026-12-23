@@ -4,10 +4,13 @@
  * A tile is n x n chunks of C = 250 m, or one chunk if it's smaller. Each chunk takes its returns from the densest survey over it
  * (the newest, when within 20%), plus sparser or gap-filling ones from up to 10 years earlier, which
  * fit.js uses only where the main survey has nothing or missed something tall.
+ *
+ * Where no EPT survey covers the tile, it's bare ground from the USGS 1 m elevation model instead.
  */
 import * as THREE from 'three';
 import { PackedSplats, SplatMesh } from '@sparkjsdev/spark';
-import { lidarFor, lidarCatalog, mirrors } from './sources.js';
+import { Pool } from './pool.js';
+import { elevationFiles, lidarFor, lidarCatalog, mirrors } from './sources.js';
 import { overture } from './overture.js';
 
 export const DETAIL = {low: 8, medium: 25, high: 70, max: Infinity};  // returns per m² to aim for
@@ -15,6 +18,7 @@ export const CHUNK = 250;
 const M = 8;  // m of neighbors' returns each chunk sees, so ground and roof edges match across chunks
 const R = 1;  // m, ground grid
 const OLDER = 10;  // years: how much older a supporting survey may be
+const DEM_MIN = 0.5;  // share of a chunk the elevation model must know for it to be drawn
 
 /** An error's message and stack (a worker's error carries its stack in the message), for error reports. */
 export function errText(err) {
@@ -136,14 +140,18 @@ export class Tile {
     }
   }
 
-  /** After a tile with no EPT LiDAR has failed: what USGS has here anyway, which a browser can't read. */
+  /** Where there's no EPT LiDAR: what USGS has here anyway, which a browser can't read. */
   async #otherLidar() {
     this.step('lidar', 'USGS 3DEP elevation index: is there other LiDAR here?');
     let found;
     try {
       found = await lidarCatalog(this.mercBox(this.x0, this.z0, this.x0 + this.S, this.z0 + this.S));
     } catch (err) {
-      if (!this.disposed) this.fail('lidar', err);
+      if (this.disposed) return;
+      if (!this.status.bare) { this.fail('lidar', err); return; }
+      console.warn('lidar catalog', err);  // the tile is fine without the answer
+      this.note('lidar', 'USGS 3DEP elevation index: no answer about other LiDAR here');
+      this.step('lidar', null);
       return;
     }
     if (this.disposed) return;
@@ -163,20 +171,7 @@ export class Tile {
       step: t => this.step('lidar', t), note: t => this.note('lidar', t), warn: t => this.fail('lidar', t, false),
     });
     if (this.disposed) return;
-    if (!projects.length) throw Object.assign(new Error('no cloud-optimized (EPT) USGS LiDAR covers this tile'), {noEpt: true});
-
-    // imagery only once there is LiDAR to paint: without it the tile has nothing to show
-    this.step('imagery', 'imagery: waiting for the imagery worker');
-    const said = (text, same) => (same ? this.note('imagery', text) : this.step('imagery', text));
-    this.imagery = app.imagery.run({box, size: S, maxT: app.maxT, mode: app.imageryMode, version: app.imageryVersion}, [], said)
-      .then(r => { if (r) this.#texture(r); this.imageryReady = true; this.step('imagery', null); this.update({imagery: r ? r.meta : null}); return r; })
-      .catch(err => {
-        console.warn('imagery', err);
-        this.imageryReady = true;
-        this.fail('imagery', err);
-        this.update({imagery: {error: String(err.message || err).split('\n')[0]}});
-        return null;
-      });
+    if (!projects.length) { await this.#bareGround(box, grown); return; }
 
     // how deep to read each survey's octree: the deepest level that stays near the detail target
     const target = DETAIL[app.detail] ?? DETAIL.high, tileArea = area(box) * k * k;
@@ -229,8 +224,9 @@ export class Tile {
       u[role]++;
       used.set(p, u);
     }
-    const planned = [...plan.keys()].filter(ci => plan[ci]);
-    Object.assign(this.status, {stage: 'reading LiDAR', density, V, surveys: [...used.values()], chunksTotal: planned.length});
+    const planned = [...plan.keys()].filter(ci => plan[ci]), surveys = [...used.values()];
+    Object.assign(this.status, {stage: 'reading LiDAR', density, V, surveys, chunksTotal: planned.length});
+    this.#paint(box, surveys.reduce((a, b) => (b.main > a.main ? b : a)).year);
 
     // a chunk fitted before by the same code, for the same place, settings, surveys and outlines, comes from Cache Storage
     const outlined = app.rules.outlines && app.version ? [await overture('buildings').then(o => o.release, () => 'no outlines')] : [];
@@ -310,6 +306,63 @@ export class Tile {
     if (this.disposed) return;
     this.step('lidar', null);
     this.update({stage: 'done', ms: performance.now() - this.t0});
+  }
+
+  /** Start the tile's imagery, once there is something to paint; year: the photo's to aim for (0: the newest). */
+  #paint(box, year) {
+    const {app} = this;
+    this.step('imagery', 'imagery: waiting for the imagery worker');
+    const said = (text, same) => (same ? this.note('imagery', text) : this.step('imagery', text));
+    this.imagery = app.imagery.run({box, size: this.S, maxT: app.maxT, mode: app.imageryMode, year, version: app.imageryVersion}, [], said)
+      .then(r => { if (r) this.#texture(r); this.imageryReady = true; this.step('imagery', null); this.update({imagery: r ? r.meta : null}); return r; })
+      .catch(err => {
+        console.warn('imagery', err);
+        this.imageryReady = true;
+        this.fail('imagery', err);
+        this.update({imagery: {error: String(err.message || err).split('\n')[0]}});
+        return null;
+      });
+  }
+
+  /** The tile from the USGS 1 m elevation model: painted ground, with no trees, buildings or splats. */
+  async #bareGround(box, grown) {
+    const {S, n, C, app} = this;
+    this.step('lidar', 'no cloud-optimized (EPT) LiDAR here: looking for a USGS 1 m elevation model');
+    const files = await elevationFiles(grown);
+    if (this.disposed) return;
+    if (!files.length) throw Object.assign(new Error('no cloud-optimized (EPT) USGS LiDAR covers this tile, and no 1 m elevation model either'), {noEpt: true});
+    const names = [...new Set(files.map(f => f.name))], all = [...this.chunks.keys()];
+    Object.assign(this.status, {stage: 'reading elevation', bare: true, chunksTotal: all.length,
+      surveys: names.map(name => ({name: `USGS 1 m elevation model ${name}`, year: files.find(f => f.name === name).year, main: all.length, extra: 0}))});
+    this.#paint(box, files[0].year);
+
+    const keys = all.map(ci => app.version && [app.version, app.frame.X0.toFixed(1), app.frame.Y0.toFixed(1), S, this.i, this.j, ci,
+      'elevation', ...files.map(f => f.url.split('/').pop())].join('/'));
+    const hits = await Promise.all(all.map(ci => app.version && app.pool.run({op: 'load', key: keys[ci]})));
+    if (this.disposed) return;
+    for (const ci of all) if (hits[ci]) { this.#add(ci, hits[ci]); this.status.cached++; }
+    const todo = all.filter(ci => !hits[ci]);
+    if (todo.length) {
+      this.step('lidar', 'USGS 1 m elevation model');
+      app.elevation ??= new Pool('dem-worker.js', 1, {type: 'module'});
+      const N = Math.round((S + 2 * M) / R), G = Math.round((C + 2 * M) / R), step = Math.round(C / R);
+      const {grid, known} = await app.elevation.run({box: grown, n: N, files}, [], text => this.note('lidar', text));
+      if (this.disposed) return;
+      if (!known) throw Object.assign(new Error('no cloud-optimized (EPT) USGS LiDAR covers this tile, and the 1 m elevation model is blank here'), {noEpt: true});
+      this.note('lidar', `USGS 1 m elevation model: ${names.join(', ')}${known < 0.995 ? `, covering ${Math.round(100 * known)}% of the tile` : ''}`);
+      await Promise.all(todo.map(async ci => {
+        const part = new Float32Array(G * G), r0 = Math.floor(ci / n) * step, c0 = (ci % n) * step;
+        for (let r = 0; r < G; r++) part.set(grid.subarray((r0 + r) * N + c0, (r0 + r) * N + c0 + G), r * G);
+        if (part.reduce((a, v) => a + (v === v), 0) < DEM_MIN * G * G) return;
+        const r = await app.pool.run({op: 'terrain', grid: part, C, M, R, key: keys[ci]}, [part.buffer]);
+        if (!this.disposed) this.#add(ci, r);
+      }));
+    }
+    this.step('lidar', null);
+    await this.imagery;
+    if (this.disposed) return;
+    this.update({stage: 'done', ms: performance.now() - this.t0});
+    this.#otherLidar();
   }
 
   #texture({rgba, T}) {

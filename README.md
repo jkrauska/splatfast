@@ -3,7 +3,8 @@
 Gaussian-splat 3D scenes of any US place, built entirely in the browser from public data:
 
 - **LiDAR**: USGS 3DEP, read by bounding box from the Entwine (EPT) copy on `s3://usgs-lidar-public`
-- **Imagery**: USDA NAIP COGs on Microsoft Planetary Computer (newest year covering the tile), else Esri World Imagery
+- **Terrain** where that copy has no LiDAR: USGS 1 m elevation models, as bare ground without trees or buildings
+- **Imagery**: USDA NAIP COGs on Microsoft Planetary Computer, from the year closest to the LiDAR's, else Esri World Imagery
 - **Places**: presets, coordinates (`29.959, -90.065`, `29.959° N, 90.065° W`, degrees-minutes-seconds, or a
   Google Maps link), or any name via OpenStreetMap: Nominatim, then Photon, which forgives typos
 
@@ -15,7 +16,8 @@ hand, also after lint and tests.
 ```bash
 npm install          # also turns on the pre-commit hook (.githooks): lint and tests before each commit
 npm start            # http://127.0.0.1:8000/
-npm run check        # ESLint (eslint.config.js), then the tests: fitting math and coordinate parsing, in node
+npm run check        # ESLint (eslint.config.js), then the tests: fitting math, projections, parsing, in node
+npm run vendor       # rebuild web/vendor/ after changing a library's version in package.json; commit the result
 npm run browse -- gateway-arch --view=-250,40,120,0,90,0 --interact
 ```
 
@@ -25,12 +27,14 @@ steps as they finish and the HUD stats, saves screenshots to `shots/` (flagging 
 top of `tools/browse.mjs`. It exits nonzero if anything fails.
 
 URL parameters: `?q=gateway-arch` (a preset, a place name, or coordinates), `&size=1000` (tile side, m: 100 to 2000; always 100 on phones and tablets, which crash on bigger tiles),
-`&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|naip|esri`.
-The URL keeps the camera and the loaded tiles, so a view can be shared.
+`&detail=low|medium|high|max` (LiDAR returns per m² to read), `&imagery=auto|newest|naip|esri` (`newest`: the latest NAIP,
+whatever the LiDAR's year; `naip`: no Esri fallback), `&rules=sheets:1,minAlpha:0.5` (splat rules that differ from the defaults).
+The URL keeps the camera, the loaded tiles and changed splat rules, so a view can be shared.
 Scenes take memory: 1 km at high detail can peak at 4.6 GB, 500 m at low detail at about 1.1 GB. Where the browser
 reports the device's memory (Chrome, Edge and other Chromium browsers), 8 GB or less opens smaller scenes by default
 (500 m, low detail on a 4 GB Chromebook), keeps at most 2 tiles above 100 m, and asks before loading a link that
 may not fit. Two CPU cores or fewer, or no graphics chip, also mean smaller scenes. The panel says why.
+If the graphics chip gives up anyway, the page offers to reload with a lighter scene.
 "trails & rivers" draws OpenStreetMap trails (orange) and rivers and streams (blue), from Overture Maps' tiles,
 on each loaded tile's ground over the splats, with their names; it's remembered per browser.
 The Locations menu lists the tested presets, then the last 8 places you opened in this browser that aren't
@@ -53,7 +57,8 @@ surveys, every step with its timing, and the full error stacks (from the workers
 Gray squares show OpenStreetMap for where they are.
 
 "splat rules" in the left panel tunes how LiDAR becomes splats; "apply and save" keeps the settings in this
-browser (not in shared links) and reloads in place:
+browser and reloads in place. A shared link carries the changed ones, which count for that scene without replacing
+the reader's own:
 - **solid sheets:** steep, flat surfaces with few returns, like the Hollywood Sign's letters, get opaque
   splats along their plane. "sheet flatness" trades catching more of them against catching some trees.
 - **sheet whitening:** sheets' color goes from the aerial photo's (which sees the ground under a vertical
@@ -97,16 +102,17 @@ This is a geometric fit, not a trained 3DGS model: there is only one top-down im
 ## Coverage notes
 
 splatfast reads only 3DEP's cloud-optimized EPT copy, which lags USGS and skips some surveys: Mount Rushmore
-(2018 and 2023 surveys) and Crater Lake (2010, and 2022's `OR_SouthEast_11_D22`) have LiDAR only as plain LAZ
-files on `rockyweb.usgs.gov`, which sends no CORS headers. A tile with no EPT LiDAR fails right away, then lists
-what USGS has there, from the 3DEP elevation index, with links to the files. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
+(2018 and 2023 surveys), Crater Lake (2010, and 2022's `OR_SouthEast_11_D22`) and Half Dome (2019) have LiDAR only as plain LAZ
+files on `rockyweb.usgs.gov`, which sends no CORS headers. A tile with no EPT LiDAR becomes bare ground from the
+USGS 1 m elevation model, found through The National Map's catalog; one height per spot, so cliffs look stretched.
+With neither, it fails right away. Both list what LiDAR USGS has there, from the 3DEP elevation index, with links to the files. Bemidji (MN statewide survey, 0.7/m²) and NYC (about 4/m²)
 are sparse. Canada's NRCan point clouds (`s3://canelevation-lidar-point-clouds`, COPC, CORS-enabled)
 aren't supported yet.
 
 ## License
 
-The code is MIT licensed (see `LICENSE`); splatfast is a non-commercial project, and the site's "about" box
-(`/#about`) lists every source and library with its terms. The data it reads keeps its own terms: USGS 3DEP LiDAR and USDA NAIP
+The code is MIT licensed (see `LICENSE`; the libraries in `web/vendor/` keep theirs, in its `LICENSES.txt`); splatfast is a non-commercial project, and the site's "about" box
+(`/#about`) lists every source and library with its terms. The data it reads keeps its own terms: USGS 3DEP LiDAR and elevation models and USDA NAIP
 imagery are public domain; Esri World Imagery is under Esri's terms of use; OpenStreetMap map tiles, geocoding and
 the trails and rivers are © OpenStreetMap contributors under the ODbL, and follow the OSM Foundation's tile and
 Nominatim usage policies; Overture Maps data is under the ODbL and CDLA Permissive 2.0.

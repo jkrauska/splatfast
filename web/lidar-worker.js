@@ -2,14 +2,14 @@
  *
  *   {op: 'decode', url, from, frame, grid, want}  one EPT node's returns, routed to the tile's chunks
  *   {op: 'fit', ..., key}                         SplatFit.fitChunk, kept in Cache Storage under key if given
+ *   {op: 'terrain', ..., key}                     SplatFit.fitTerrain, kept the same way
  *   {op: 'load', key}                             a chunk fitted before, or null
  *
  * USGS EPT is Web Mercator (EPSG:3857) with heights in meters. The scene frame is Web Mercator scaled
  * by k = cos(origin latitude) about the origin (X0, Y0): x east, z south, y the elevation.
  */
-const LAZPERF = 'https://cdn.jsdelivr.net/npm/laz-perf@0.0.7/lib/worker/';
-importScripts(LAZPERF + 'laz-perf.js', 'fit.js');
-const lazPerf = createLazPerf({locateFile: f => LAZPERF + f});
+importScripts('vendor/laz-perf.js', 'fit.js');
+const lazPerf = createLazPerf({locateFile: f => `vendor/${f}`});
 const NOISE = c => c === 7 || c === 18;
 
 // sources.js's adSafe (a classic worker can't import it): ad blockers block EPT nodes like 9-344-300-250
@@ -70,8 +70,8 @@ onmessage = async ({data: m}) => {
     if (m.op === 'decode') {
       const r = await decode(m);
       postMessage({id: m.id, ok: true, result: r}, r.parts.flatMap(p => [p.x.buffer, p.y.buffer, p.z.buffer, p.cls.buffer]));
-    } else if (m.op === 'fit') {
-      const r = SplatFit.fitChunk(m);
+    } else if (m.op === 'fit' || m.op === 'terrain') {
+      const r = m.op === 'fit' ? SplatFit.fitChunk(m) : SplatFit.fitTerrain(m);
       if (m.key) saveChunk(m.key, r);
       postMessage({id: m.id, ok: true, result: r}, r.transfer);
     } else if (m.op === 'load') {

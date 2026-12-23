@@ -5,9 +5,11 @@ import { SparkRenderer } from '@sparkjsdev/spark';
 import { Pool } from './pool.js';
 import { Tile, DETAIL, errText } from './tile.js';
 import { PRESETS } from './presets.js';
-import { geocode, lonLat, mercator, parseCoords } from './sources.js';
+import { geocode, parseCoords } from './sources.js';
+import { lonLat, mercator } from './geo.js';
+import { changedRules, fromParam, rulesParam, withSaved } from './rules.js';
 import { Trails } from './trails.js';
-import { advise, need, thisDevice } from './device.js';
+import { advise, lighter, need, thisDevice } from './device.js';
 import './fit.js';
 
 const $ = id => document.getElementById(id);
@@ -19,8 +21,9 @@ const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt
 async function resolvePlace() {
   const q = params.get('q');
   if (params.has('at')) {
-    const [lat, lon] = params.get('at').split(',').map(Number);
-    return {label: params.get('label') || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lat, lon};
+    const at = parseCoords(params.get('at'));
+    if (!at) throw new Error(`this link's location, “${params.get('at')}”, isn't a latitude and longitude`);
+    return {label: params.get('label') || `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`, ...at};
   }
   const preset = PRESETS.find(p => p.id === (q || 'alamo-square') || p.label === q);
   if (preset) return preset;
@@ -34,12 +37,12 @@ async function resolvePlace() {
   return geocode(q);
 }
 
-/** Cache keys: fitted chunks change with any code that shapes them, textures only with the imagery worker's.
+/** Cache keys: fitted chunks change with any code that shapes them, textures only with the imagery worker's (the last two).
  *  Null without crypto.subtle (plain http off localhost), and then nothing is cached. */
 const hash = texts => crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')))
   .then(d => [...new Uint8Array(d, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join(''));
-const versions = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'buildings.js', 'imagery-worker.js'].map(f => fetch(f).then(r => r.text())))
-  .then(texts => Promise.all([hash(texts), hash(texts.slice(-1))]));
+const versions = crypto.subtle && Promise.all(['fit.js', 'tile.js', 'lidar-worker.js', 'buildings.js', 'dem-worker.js', 'geo.js', 'imagery-worker.js'].map(f => fetch(f).then(r => r.text())))
+  .then(texts => Promise.all([hash(texts), hash(texts.slice(-2))]));
 
 let place;
 const device = thisDevice();
@@ -80,6 +83,24 @@ const [X0, Y0] = mercator(place.lon, place.lat);
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'high-performance'});
+// the graphics chip gave up, mostly for want of memory: nothing draws from here on, so offer a way back
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  renderer.setAnimationLoop(null);
+  const next = lighter(S, detail, sizes), dlg = $('lost');
+  $('lost-light').hidden = !next;
+  if (next) $('lost-light').textContent = `Reload at ${next.size} m, ${next.detail} detail`;
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue === 'lighter') {
+      const url = new URL(location.href);
+      url.searchParams.set('size', next.size);
+      url.searchParams.set('detail', next.detail);
+      url.searchParams.delete('tiles');  // one tile is lighter too, and they may be counted in another size
+      history.replaceState(null, '', url);
+    }
+    if (dlg.returnValue) location.reload();
+  }, {once: true});
+  dlg.showModal();
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
@@ -93,18 +114,19 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 20
 const spark = new SparkRenderer({renderer, lodSplatScale: limited ? 0.3 : 0.6});  // 0.6: 1.5M splats drawn on a desktop, less on phones
 scene.add(spark);
 
-// fitting rules: fit.js's defaults, overridden by the ones this browser saved
+// fitting rules: fit.js's defaults, overridden by the link's if it has any, else by the ones this browser saved
 const RULES = globalThis.SplatFit.RULES, RULES_KEY = 'splatfast-rules';
-const rules = {...RULES};
-try {
-  for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(RULES_KEY)) || {})) if (typeof v === typeof RULES[k]) rules[k] = v;
-} catch {}
+let rules = {...RULES};
+try { rules = withSaved(JSON.parse(localStorage.getItem(RULES_KEY)), RULES); } catch {}
+const savedRules = rules;
+if (params.get('rules')) rules = fromParam(params.get('rules'), RULES);
+const rulesFromLink = Object.keys(RULES).some(k => rules[k] !== savedRules[k]);
 
 const app = {
   scene, renderer, S, rules,
   frame: {X0, Y0, k: Math.cos(place.lat * Math.PI / 180)},  // the scene is Web Mercator scaled to true meters at the origin
   detail,
-  imageryMode: ['auto', 'naip', 'esri'].includes(params.get('imagery')) ? params.get('imagery') : 'auto',
+  imageryMode: ['auto', 'newest', 'naip', 'esri'].includes(params.get('imagery')) ? params.get('imagery') : 'auto',
   pool: new Pool('lidar-worker.js', device.memory <= 4 ? 2 : Math.max(2, Math.min(8, (device.cores || 4) - 1))),  // each holds decoded LiDAR
   imagery: new Pool('imagery-worker.js', 1, {type: 'module'}),
   tiles: new Map(),
@@ -379,7 +401,10 @@ for (const id of ['size', 'detail', 'imagery']) $(id).addEventListener('change',
 // locations: the tested presets, then the places looked up last in this browser that aren't one of them
 const RECENT_KEY = 'splatfast-recent', SAME_SPOT = 500;  // m: closer than this, two places show the same tiles
 const near = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180), a.lat - b.lat) * 111320 < SAME_SPOT;
-const recent = [place, ...(JSON.parse(localStorage.getItem(RECENT_KEY)) || []).filter(r => !near(r, place))]
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem(RECENT_KEY)); } catch {}
+const isPlace = r => typeof r?.label === 'string' && Number.isFinite(r.lat) && Number.isFinite(r.lon);
+const recent = [place, ...(Array.isArray(saved) ? saved : []).filter(r => isPlace(r) && !near(r, place))]
   .slice(0, 20).map(({id, label, lat, lon}) => ({id, label, lat, lon}));
 localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
 const tested = PRESETS.filter(p => p.tested), shown = recent.filter(r => !tested.some(t => near(t, r))).slice(0, 8);
@@ -406,11 +431,10 @@ function showRules(r) {
 }
 function markRules() {
   const f = formRules();
-  $('rules-apply').disabled = ruleInputs.every(el => f[el.name] === rules[el.name]);
+  $('rules-apply').disabled = ruleInputs.every(el => f[el.name] === rules[el.name] && f[el.name] === savedRules[el.name]);
 }
-const changed = r => Object.fromEntries(Object.entries(r).filter(([k, v]) => v !== RULES[k]));
-const nChanged = Object.keys(changed(rules)).length;
-$('rules-changed').textContent = nChanged ? `· ${nChanged} changed from the defaults` : '';
+const nChanged = Object.keys(changedRules(rules, RULES)).length;
+$('rules-changed').textContent = nChanged ? `· ${nChanged} changed from the defaults${rulesFromLink ? ' by this link' : ''}` : '';
 $('rules').open = nChanged > 0;
 const showCredits = () => { $('credit-overture').hidden = !rules.outlines && !trails.visible; };
 showCredits();
@@ -428,9 +452,12 @@ $('rules').addEventListener('input', e => {
 });
 $('rules-reset').addEventListener('click', () => showRules(RULES));
 $('rules-apply').addEventListener('click', () => {
-  const c = changed(formRules());
+  const c = changedRules(formRules(), RULES);
   if (Object.keys(c).length) localStorage.setItem(RULES_KEY, JSON.stringify(c));
   else localStorage.removeItem(RULES_KEY);
+  const url = new URL(location.href);  // the saved ones count now, not the link's
+  url.searchParams.delete('rules');
+  history.replaceState(null, '', url);
   location.reload();
 });
 $('clear-cache').addEventListener('click', async e => {
@@ -462,6 +489,8 @@ function showCacheSize() {
 function shareUrl(lat, lon, label, cam, tiles = []) {
   const p = new URLSearchParams({at: `${lat.toFixed(6)},${lon.toFixed(6)}`, label, size: S, detail: app.detail, imagery: app.imageryMode});
   if (tiles.length) p.set('tiles', tiles.join(';'));
+  const r = rulesParam(changedRules(rules, RULES));
+  if (r) p.set('rules', r);
   return `?${p}#cam=${cam.map(v => v.toFixed(1)).join(',')}`;
 }
 
@@ -483,7 +512,7 @@ addEventListener('unhandledrejection', e => pageError(`unhandled rejection: ${er
 
 function errorReport(t) {
   saveUrl();
-  const {surveys, imagery, error, ...status} = t.status, ruleDiff = changed(rules), now = performance.now();  // error: in its step
+  const {surveys, imagery, error, ...status} = t.status, ruleDiff = changedRules(rules, RULES), now = performance.now();  // error: in its step
   const indent = s => s.replace(/^/gm, '      ');
   return [
     `splatfast error report, ${new Date().toISOString()}`,
@@ -539,7 +568,9 @@ function renderInfo() {
     const img = s.imagery?.source ? `${s.imagery.source.split(' (')[0]} ${s.imagery.dates ? s.imagery.dates.join(', ') : ''}`
       : s.imagery === null ? 'no imagery' : '';
     const on = [s.outlines && `${fmt(s.outlines)} on building outlines`, s.sheets && `${fmt(s.sheets)} on sheets`].filter(Boolean).join(', ');
-    const head = s.stage === 'done' ? `ready in ${secs(s.ms)} · ${fmt(s.splats)} splats${on ? ` (${on})` : ''}${s.points ? ` from ${fmt(s.points)} returns` : ''}`
+    const made = s.bare ? '<b>bare ground only</b>: no trees or buildings, because there is no LiDAR here that a browser can read'
+      : `${fmt(s.splats)} splats${on ? ` (${on})` : ''}${s.points ? ` from ${fmt(s.points)} returns` : ''}`;
+    const head = s.stage === 'done' ? `ready in ${secs(s.ms)} · ${made}`
       + `${s.cached ? ` · ${s.cached}/${s.chunksTotal} chunks cached` : ''}`
       : s.stage === 'failed' ? 'failed' : `${secs(now - t.t0)}…`;
     const steps = t.steps.map(st => {
@@ -554,7 +585,7 @@ function renderInfo() {
   $('tiles').innerHTML = rows.join('');
   const ts = [...app.tiles.values()];  // for the folded panel's button
   $('burger-status').textContent = ts.some(t => t.status.stage === 'failed') ? '· ✗ failed'
-    : ts.some(building) ? `· loading ${secs(now - Math.min(...ts.map(t => t.t0)))}` : '';
+    : ts.some(building) ? `· loading ${secs(now - Math.min(...ts.map(t => t.t0)))}` : ts.some(t => t.status.bare) ? '· bare ground' : '';
 }
 
 // ---------- loop ----------

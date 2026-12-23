@@ -1,4 +1,5 @@
-/* Landmarks with good public LiDAR. Returns/m² and survey year are what USGS 3DEP has over each.
+/* Landmarks with good public LiDAR, and a few with only an elevation model (bare ground). Returns/m² and survey
+ * year are what USGS 3DEP has over each.
  * tested: loaded and looked at; these make up the "tested sights" picker. */
 export const PRESETS = [
   {id: 'alamo-square', tested: true, label: 'Alamo Square (Painted Ladies), San Francisco', lat: 37.77636, lon: -122.43470, note: '2023, ~100/m²'},
@@ -29,6 +30,10 @@ export const PRESETS = [
   {id: 'empire-state', tested: true, label: 'Empire State Building, New York', lat: 40.74844, lon: -73.98566, note: 'sparse, ~4/m²'},
   {id: 'old-faithful', label: 'Old Faithful, Yellowstone', lat: 44.46046, lon: -110.82815, note: '2020, ~19/m²'},
   {id: 'haleakala', label: 'Haleakalā summit observatories, Maui', lat: 20.707724, lon: -156.257322, note: '2020, ~53/m²; no NAIP, coarser Esri on the summit'},
+  // no LiDAR a browser can read: the 1 m elevation model
+  {id: 'half-dome', tested: true, label: 'Half Dome, Yosemite', lat: 37.74600, lon: -119.53320, note: '2019, terrain only'},
+  {id: 'crater-lake', tested: true, label: 'Crater Lake (Wizard Island)', lat: 42.93850, lon: -122.14600, size: 1500, note: '2022, terrain only'},
+  {id: 'mount-rushmore', tested: true, label: 'Mount Rushmore', lat: 43.87910, lon: -103.45910, note: '2023, terrain only; the faces are soft'},
   // top tourist sights
   {id: 'statue-of-liberty', label: 'Statue of Liberty, New York', lat: 40.68925, lon: -74.04450, note: 'NYC survey, ~4/m²'},
   {id: 'times-square', label: 'Times Square, New York', lat: 40.75701, lon: -73.98597, note: 'NYC survey, ~4/m²'},

@@ -1,12 +1,10 @@
 /* Where the data comes from: USGS 3DEP LiDAR as Entwine Point Tiles (EPT) on s3://usgs-lidar-public,
- * found through Hobu's boundary index, and places through OpenStreetMap's geocoder. */
+ * found through Hobu's boundary index; where that has none, USGS elevation models; and places through
+ * OpenStreetMap's geocoder. */
+import { lonLat } from './geo.js';
 
 const INDEX_URL = 'https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson';
 const CACHE = 'splatfast-ept-v1';
-const R = 6378137;
-
-export const mercator = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
-export const lonLat = (X, Y) => [X / R * 180 / Math.PI, (2 * Math.atan(Math.exp(Y / R)) - Math.PI / 2) * 180 / Math.PI];
 
 /** Response for url from Cache Storage, else the network (then cached); refetched after maxAge ms if given.
  *  onBytes(n) reports a download's progress. */
@@ -183,16 +181,39 @@ export function overtureReleases() {
   return releases;
 }
 
+const TNM = 'https://tnmaccess.nationalmap.gov/api/v1/products';
+/** USGS 1 m elevation model files over a Web Mercator box, newest survey first: [{name, year, url}]. From The
+ *  National Map's catalog, whose answer is kept for a week. */
+export async function elevationFiles(box) {
+  const q = new URLSearchParams({datasets: 'Digital Elevation Model (DEM) 1 meter', max: 100, outputFormat: 'JSON',
+    bbox: [...lonLat(box[0], box[1]), ...lonLat(box[2], box[3])].map(v => v.toFixed(6)).join(',')}), url = `${TNM}?${q}`;
+  const j = await (await cachedFetch(url, 7 * 86400e3)).json().catch(() => ({}));
+  if (!Array.isArray(j.items)) {  // it can say 200 and mean an error
+    await caches.open(CACHE).then(c => c.delete(url)).catch(() => {});
+    throw new Error(`USGS National Map catalog: ${j.errorMessage || j.message || 'no list of elevation files in its answer'}`);
+  }
+  return sortElevation(j.items);
+}
+
+/** The catalog's items as [{name: the survey's, year, url}], newest survey first, then newest published. */
+export const sortElevation = items => items.filter(i => /\.tif$/i.test(i.downloadURL || ''))
+  .map(i => { const name = i.downloadURL.match(/\/Projects\/([^/]+)\//)?.[1] ?? i.title; return {name, year: projectYear(name), url: i.downloadURL, date: i.publicationDate || ''}; })
+  .sort((a, b) => b.year - a.year || b.date.localeCompare(a.date)).map(({name, year, url}) => ({name, year, url}));
+
 const LIDAR_INDEX = 'https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/8/query';
 /** Every USGS 3DEP LiDAR work unit over a Web Mercator box, in the EPT copy or not, newest first, from the 3DEP
  *  elevation index: [{name, ql, years, published, link (its files)}]. */
 export async function lidarCatalog(box) {
   const q = new URLSearchParams({geometry: box.join(','), geometryType: 'esriGeometryEnvelope', inSR: 3857, spatialRel: 'esriSpatialRelIntersects',
     outFields: 'workunit,ql,collect_start,collect_end,lpc_pub_date,lpc_link', returnGeometry: false, f: 'json'});
-  const res = await fetch(`${LIDAR_INDEX}?${q}`);
-  if (!res.ok) throw new Error(`${res.status} from the USGS 3DEP elevation index`);
-  const j = await res.json();
-  if (j.error) throw new Error(`USGS 3DEP elevation index: ${j.error.message}`);
+  let j;
+  for (let i = 0; ; i++) {  // about half its answers are "Failed to execute query", at once; asking again helps
+    const res = await fetch(`${LIDAR_INDEX}?${q}`);
+    j = res.ok ? await res.json() : {error: {message: String(res.status)}};
+    if (!j.error) break;
+    if (i === 5) throw new Error(`USGS 3DEP elevation index: ${j.error.message}`);
+    await new Promise(r => setTimeout(r, 300 * (i + 1)));
+  }
   const year = t => t && new Date(t).getUTCFullYear();
   return j.features.map(f => f.attributes).sort((a, b) => b.collect_end - a.collect_end).map(a => ({
     name: a.workunit, ql: a.ql, years: [...new Set([year(a.collect_start), year(a.collect_end)])].filter(Boolean).join('–'),

@@ -202,3 +202,21 @@ test('a second survey fills the main one\'s gaps and adds what it missed up high
   }
   assert.ok(mastTop > 150, `mast reaches ${mastTop}`);
 });
+
+test('bare ground from an elevation model: on the slope, chunks meet, holes filled, no splats', () => {
+  const C = 100, M = 8, R = 1, G = C + 2 * M, nv = C + 1, h = (x, z) => 1000 + 0.8 * x - 0.3 * z;
+  const chunk = (x0, hole) => F.fitTerrain({C, M, R, grid: Float32Array.from({length: G * G}, (_, k) => {
+    const c = k % G, r = Math.floor(k / G);
+    return hole && Math.hypot(c - 50, r - 50) < 3 ? NaN : h(x0 - M + c + 0.5, r - M + 0.5);
+  })});
+  const a = chunk(0, true), b = chunk(100, false);
+  assert.equal(a.count, 0);
+  assert.ok(!a.empty && a.hasGround);
+  for (let j = 0; j < nv; j += 10) {
+    assert.ok(Math.abs(a.verts[j * nv + 100] - b.verts[j * nv]) < 1e-3, 'a seam');
+    assert.ok(Math.abs(b.verts[j * nv + 30] - h(130, j)) < 1e-3, 'off the slope');
+  }
+  assert.ok(Math.abs(a.verts[42 * nv + 42] - h(42, 42)) < 5, 'the hole');
+  assert.ok(a.aux.every((v, i) => i % 4 || v === 0), 'nothing hides bare ground');
+  assert.ok(F.fitTerrain({C, M, R, grid: new Float32Array(G * G).fill(NaN)}).empty);
+});

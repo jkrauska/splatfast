@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advise } from '../web/device.js';
+import { advise, lighter, need } from '../web/device.js';
 
 const SIZES = [100, 500, 750, 1000, 1250, 1500, 2000], GPU = 'ANGLE (Intel, Mesa Intel(R) UHD Graphics 600)';
 const pick = (dev, sizes = SIZES) => { const a = advise({cores: 8, gpu: GPU, ...dev}, sizes); return `${a.size} ${a.detail}`; };
@@ -29,4 +29,15 @@ test('too big: only what a small device could run out of memory on, never its ow
     assert.ok(a.tooBig(1000, 'high'), `${memory} GB`);
   }
   for (const memory of [16, undefined]) assert.ok(!advise({memory, cores: 8, gpu: GPU}, SIZES).tooBig(2000, 'max'));
+});
+
+test('after a graphics crash: always something that needs less, down to the lightest', () => {
+  assert.deepEqual(lighter(2000, 'high', SIZES), {size: 1000, detail: 'high'});
+  assert.deepEqual(lighter(1000, 'high', SIZES), {size: 1000, detail: 'medium'});
+  assert.deepEqual(lighter(100, 'high', [100]), {size: 100, detail: 'medium'});  // phones
+  assert.equal(lighter(100, 'low', SIZES), null);
+  for (const size of SIZES) for (const detail of ['low', 'medium', 'high', 'max']) {
+    const l = lighter(size, detail, SIZES);
+    if (l) assert.ok(need(l.size, l.detail) < need(size, detail) && l.size <= size, `${size} ${detail}`);
+  }
 });

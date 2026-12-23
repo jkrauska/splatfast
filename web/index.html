@@ -47,13 +47,13 @@
   #about dd { margin: 2px 0 0 14px; }
   #about a { color: #9fc6ff; }
   #about .close { position: sticky; top: 0; float: right; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; }
-  #heavy { box-sizing: border-box; max-width: min(460px, calc(100% - 32px)); padding: 16px 22px; border: 1px solid #3a444d;
+  #heavy, #lost { box-sizing: border-box; max-width: min(460px, calc(100% - 32px)); padding: 16px 22px; border: 1px solid #3a444d;
     border-radius: 8px; background: #15191d; color: #d7dde2; font-size: 14px; line-height: 1.45; }
-  #heavy::backdrop { background: rgba(0, 0, 0, .55); }
-  #heavy h2 { margin: 0 0 8px; font-size: 18px; }
-  #heavy form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  #heavy button { padding: 6px 12px; cursor: pointer; }
-  #heavy-light { background: #2c5f8a; border-color: #4f86b3; }
+  #heavy::backdrop, #lost::backdrop { background: rgba(0, 0, 0, .55); }
+  #heavy h2, #lost h2 { margin: 0 0 8px; font-size: 18px; }
+  #heavy form, #lost form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #heavy button, #lost button { padding: 6px 12px; cursor: pointer; }
+  #heavy-light, #lost-light { background: #2c5f8a; border-color: #4f86b3; }
   #menu { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
   #menu[hidden], #menu [hidden] { display: none; }
   #menu button { text-align: left; cursor: pointer; }
@@ -72,12 +72,12 @@
 </style>
 <script type="importmap">
 { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
-    "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js",
-    "pmtiles": "https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/+esm",
-    "@mapbox/vector-tile": "https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@3.0.0/+esm",
-    "pbf": "https://cdn.jsdelivr.net/npm/pbf@5.2.1/+esm"
+    "three": "./vendor/three.module.min.js",
+    "three/addons/": "./vendor/three-addons/",
+    "@sparkjsdev/spark": "./vendor/spark.module.min.js",
+    "pmtiles": "./vendor/pmtiles.js",
+    "@mapbox/vector-tile": "./vendor/vector-tile.js",
+    "pbf": "./vendor/pbf.js"
 } }
 </script>
 </head>
@@ -106,7 +106,8 @@
       <option value="high">high (70/m²)</option><option value="max">max (all)</option>
     </select>
     <select id="imagery" title="ground imagery">
-      <option value="auto">NAIP, else Esri</option><option value="naip">NAIP only</option><option value="esri">Esri World Imagery</option>
+      <option value="auto" title="NAIP from the year closest to the LiDAR's, so the photo shows what the LiDAR measured">NAIP of the LiDAR's year, else Esri</option>
+      <option value="newest">newest NAIP, else Esri</option><option value="naip">NAIP of the LiDAR's year only</option><option value="esri">Esri World Imagery</option>
     </select>
     <button>Go</button>
   </form>
@@ -124,7 +125,7 @@
     <div><button type="button" id="rules-apply">apply and save</button> <button type="button" id="rules-reset">defaults</button></div>
   </details>
   <div id="device"></div>
-  <div id="status">loading three.js and the Spark splat renderer (about 3 MB, from CDNs)…</div>
+  <div id="status">loading three.js and the Spark splat renderer…</div>
   <div id="tiles"></div>
   <div id="touch-help" class="dim">drag: orbit · pinch: zoom · two fingers: pan · tap a gray square: load that neighbor</div>
 </div>
@@ -146,6 +147,12 @@
   <div id="heavy-why"></div>
   <form method="dialog"><button id="heavy-light" value="lighter" autofocus></button><button value="anyway">Load it anyway</button></form>
 </dialog>
+<dialog id="lost" aria-labelledby="lost-title">
+  <h2 id="lost-title">The 3D view stopped</h2>
+  <div>The browser took the graphics chip away from this page, usually because the scene needed more memory than it has.
+    What was downloaded is still cached.</div>
+  <form method="dialog"><button id="lost-light" value="lighter" autofocus></button><button value="same">Reload as it was</button></form>
+</dialog>
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button class="close" aria-label="close">✕</button></form>
   <h2 id="about-title">About splatfast</h2>
@@ -163,7 +170,8 @@
     <a href="https://geotiffjs.github.io" target="_blank" rel="noopener">geotiff.js</a> (MIT),
     <a href="https://github.com/protomaps/PMTiles" target="_blank" rel="noopener">PMTiles</a>,
     <a href="https://github.com/mapbox/vector-tile-js" target="_blank" rel="noopener">vector-tile</a> and
-    <a href="https://github.com/mapbox/pbf" target="_blank" rel="noopener">pbf</a> (BSD-3-Clause).</p>
+    <a href="https://github.com/mapbox/pbf" target="_blank" rel="noopener">pbf</a> (BSD-3-Clause), served from this site:
+    <a href="vendor/LICENSES.txt" target="_blank">all their licenses</a>.</p>
 
   <h3>Data</h3>
   <p>Each source keeps its own terms; splatfast uses them non-commercially and with attribution.</p>
@@ -172,6 +180,8 @@
     <dd>Public domain. Read from the cloud-optimized (EPT) copy on the
       <a href="https://registry.opendata.aws/usgs-lidar/" target="_blank" rel="noopener">AWS Open Data registry</a>;
       the 3DEP elevation index lists surveys that aren't in that copy.</dd>
+    <dt>Bare ground where that copy has no LiDAR: <a href="https://www.usgs.gov/the-national-map-data-delivery" target="_blank" rel="noopener">USGS 1 m elevation models</a></dt>
+    <dd>Public domain. Found through The National Map's catalog.</dd>
     <dt>Imagery: <a href="https://naip-usdaonline.hub.arcgis.com" target="_blank" rel="noopener">USDA NAIP</a></dt>
     <dd>Public domain. Read from <a href="https://planetarycomputer.microsoft.com/dataset/naip" target="_blank" rel="noopener">Microsoft Planetary Computer</a>.</dd>
     <dt>Imagery where NAIP has none: Esri World Imagery</dt>
@@ -200,6 +210,6 @@
     if (location.hash === '#about') d.showModal(); }
 </script>
 <script type="module" src="app.js"
-  onerror="document.getElementById('status').textContent = 'could not load the app or its libraries (three.js, Spark from CDNs); see the browser console'; document.getElementById('burger-status').textContent = '· ✗ failed'"></script>
+  onerror="document.getElementById('status').textContent = 'could not load the app or its libraries; see the browser console'; document.getElementById('burger-status').textContent = '· ✗ failed'"></script>
 </body>
 </html>

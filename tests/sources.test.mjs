@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCoords, adSafe, mirrors, releasesIn } from '../web/sources.js';
+import { parseCoords, adSafe, mirrors, releasesIn, sortElevation } from '../web/sources.js';
 
 const near = (got, lat, lon, q) => {
   assert.ok(got, `no coordinates in “${q}”`);
@@ -46,6 +46,12 @@ test('Overture releases: the catalog\'s latest, then newest first, then the know
   assert.deepEqual(releasesIn({latest: '2027-03-17.0', links}), ['2027-03-17.0', '2027-02-17.0', '2026-12-16.0']);
   assert.deepEqual(releasesIn({links}), ['2027-03-17.0', '2027-02-17.0', '2026-12-16.0']);
   assert.deepEqual(releasesIn({}), ['2026-12-16.0']);
+});
+
+test('elevation files: newest survey first, only GeoTIFFs', () => {
+  const item = (project, date, ext = 'tif') => ({publicationDate: date, downloadURL: `https://x.test/1m/Projects/${project}/TIFF/a.${ext}`});
+  assert.deepEqual(sortElevation([item('SD_Southwest_NRCS_SD_2018_D18', '2022-07-26'), item('SD_BlackHills_D23', '2026-08-19'), item('SD_BlackHills_D23', '2026-08-19', 'zip'), {}])
+    .map(f => [f.name, f.year]), [['SD_BlackHills_D23', 2023], ['SD_Southwest_NRCS_SD_2018_D18', 2018]]);
 });
 
 test('EPT file names out of ad blockers\' reach, folders untouched', () => {

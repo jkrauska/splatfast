@@ -11,13 +11,22 @@
     "lint": "eslint --max-warnings 0 .",
     "check": "npm run --silent lint && npm test",
     "browse": "node tools/browse.mjs",
+    "vendor": "node tools/vendor.mjs",
     "deploy": "npm run --silent check && wrangler deploy",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@mapbox/vector-tile": "3.0.0",
+    "@sparkjsdev/spark": "2.4.0",
+    "esbuild": "0.28.2",
     "eslint": "^10.17.0",
+    "geotiff": "2.1.3",
     "globals": "^17.15.0",
-    "playwright-core": "^1.49.0"
+    "laz-perf": "0.0.7",
+    "pbf": "5.2.1",
+    "playwright-core": "^1.49.0",
+    "pmtiles": "4.5.0",
+    "three": "0.180.0"
   }
 }

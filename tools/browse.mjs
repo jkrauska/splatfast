@@ -79,7 +79,8 @@ async function follow() {
       const open = ts.flatMap(t => t.steps.filter(s => !s.t1).map(s => `tile ${t.key} ◌ ${s.text}`));
       if (ts.length && !open.length) {
         for (const {key, status: s} of ts) {
-          console.log(s.stage === 'done'
+          console.log(s.stage === 'done' && s.bare ? `tile ${key}: ready in ${secs(s.ms)} · bare ground only · ${s.cached}/${s.chunksTotal} chunks from the cache`
+            : s.stage === 'done'
             ? `tile ${key}: ready in ${secs(s.ms)} · ${s.density.toFixed(1)} returns/m² · ${s.V} m voxels · ${fmt(s.points)} returns decoded → ${fmt(s.splats)} splats (${fmt(s.walls || 0)} on walls${s.outlines ? `, ${fmt(s.outlines)} of them on building outlines` : ''}, ${fmt(s.sheets || 0)} on sheets) · ${s.cached}/${s.chunksTotal} chunks from the cache`
             : `tile ${key}: ${s.stage}${s.error ? ` (${s.error})` : ''}`);
         }

@@ -315,6 +315,49 @@ function sheetColumns(u, h, w, sel, NS, flat) {
   return rot;
 }
 
+// ---------- the terrain mesh ----------
+/** Heights at a chunk's mesh corners, R apart, from the ground cells around each: {verts, mean, lo}. */
+function terrainVerts(dtm, G, C, M, R) {
+  const nv = Math.round(C / R) + 1, verts = new Float32Array(nv * nv), m0 = M / R - 0.5;
+  const at = (r, c) => dtm[Math.min(G - 1, r) * G + Math.min(G - 1, c)];
+  let sum = 0, lo = Infinity;
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nv; i++) {
+    const fc = i + m0, fr = j + m0, c0 = Math.floor(fc), r0 = Math.floor(fr), tc = fc - c0, tr = fr - r0;
+    const v = (at(r0, c0) * (1 - tc) + at(r0, c0 + 1) * tc) * (1 - tr) + (at(r0 + 1, c0) * (1 - tc) + at(r0 + 1, c0 + 1) * tc) * tr;
+    verts[j * nv + i] = v; sum += v;
+    if (v < lo) lo = v;
+  }
+  return {verts, mean: sum / verts.length, lo};
+}
+
+/** Terrain extras per chunk cell: red = hidden(k), 0-1, from above (ground under canopy), green = relief shading. */
+function terrainAux(dtm, G, C, M, R, hidden) {
+  const nc = Math.round(C / R), lo = Math.round(M / R), aux = new Uint8Array(nc * nc * 4);
+  for (let r = 0; r < nc; r++) for (let c = 0; c < nc; c++) {
+    const k = (r + lo) * G + c + lo, gx = (dtm[k + 1] - dtm[k - 1]) / (2 * R), gz = (dtm[k + G] - dtm[k - G]) / (2 * R);
+    const shade = Math.max(0, (0.5 * gx + 0.5 * gz + 0.7) / Math.sqrt(gx * gx + gz * gz + 1) / Math.hypot(0.5, 0.5, 0.7));  // lit from the northwest
+    const o4 = 4 * (r * nc + c);
+    aux[o4] = 255 * hidden(k);
+    aux[o4 + 1] = 255 * Math.min(1, shade);
+    aux[o4 + 3] = 255;
+  }
+  return aux;
+}
+
+/** A chunk of bare ground from an elevation model: grid holds the height of each R cell of the chunk and its
+ *  margin, NaN where unknown (filled from the nearest). A result like fitChunk's, without splats. */
+function fitTerrain({grid, C, M, R}) {
+  const G = Math.round((C + 2 * M) / R), known = grid.map(v => (v === v ? 1 : 0)), empty = !known.includes(1);
+  if (empty) grid.fill(0);
+  else nearestFill(grid, known, G);
+  const {verts, mean, lo} = terrainVerts(grid, G, C, M, R), aux = terrainAux(grid, G, C, M, R, () => 0), packed = new Uint32Array(0);
+  return {
+    packed, count: 0, nVox: 0, nWall: 0, nOutline: 0, nSheet: 0, verts, aux, yb: mean, empty, hasGround: !empty, points: 0, added: 0,
+    yMin: lo - 1, yMax: grid.reduce((a, b) => Math.max(a, b), -Infinity),
+    transfer: [packed.buffer, verts.buffer, aux.buffer],
+  };
+}
+
 // ---------- the chunk ----------
 /** Fit one chunk. parts: [{tag (0 main survey, 1 another), x, y, z (Float32Array), cls (Uint8Array)}].
  *  img: {rgb (Uint8Array, interleaved), w, h, px} over the chunk itself, row 0 north; or null.
@@ -351,16 +394,7 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules, edges}) {
   }
 
   const {dtm, dsm, under, flags, hasGround, empty} = surfaces(cell, y, cls, use, G, R);
-  const nv = Math.round(C / R) + 1, verts = new Float32Array(nv * nv), m0 = M / R - 0.5;
-  const at = (r, c) => dtm[Math.min(G - 1, r) * G + Math.min(G - 1, c)];
-  let ysum = 0, ylo = Infinity;
-  for (let j = 0; j < nv; j++) for (let i = 0; i < nv; i++) {
-    const fc = i + m0, fr = j + m0, c0 = Math.floor(fc), r0 = Math.floor(fr), tc = fc - c0, tr = fr - r0;
-    const v = (at(r0, c0) * (1 - tc) + at(r0, c0 + 1) * tc) * (1 - tr) + (at(r0 + 1, c0) * (1 - tc) + at(r0 + 1, c0 + 1) * tc) * tr;
-    verts[j * nv + i] = v; ysum += v;
-    if (v < ylo) ylo = v;
-  }
-  const yb = empty ? 0 : ysum / verts.length;
+  const {verts, mean, lo: ylo} = terrainVerts(dtm, G, C, M, R), yb = empty ? 0 : mean;
 
   // imagery color around (x, z), averaged over about E across
   const color = (x, z, E, out) => {
@@ -567,16 +601,7 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules, edges}) {
     pack(packed, s++, x, yy - yb, z, 0.04, sg, sg, q[0], q[1], q[2], q[3], 235, rgb[0], rgb[1], rgb[2]);
   }
 
-  // terrain extras per chunk cell: red = hidden from above (ground under canopy), green = relief shading
-  const nc = Math.round(C / R), aux = new Uint8Array(nc * nc * 4);
-  for (let r = 0; r < nc; r++) for (let c = 0; c < nc; c++) {
-    const k = (r + lo) * G + c + lo, gx = (dtm[k + 1] - dtm[k - 1]) / (2 * R), gz = (dtm[k + G] - dtm[k - G]) / (2 * R);
-    const shade = Math.max(0, (0.5 * gx + 0.5 * gz + 0.7) / Math.sqrt(gx * gx + gz * gz + 1) / Math.hypot(0.5, 0.5, 0.7));  // lit from the northwest
-    const o4 = 4 * (r * nc + c);
-    aux[o4] = roof[k] ? 0 : 255 * Math.min(1, Math.max(0, (dsm[k] - dtm[k] - 1.5) / 2));
-    aux[o4 + 1] = 255 * Math.min(1, shade);
-    aux[o4 + 3] = 255;
-  }
+  const aux = terrainAux(dtm, G, C, M, R, k => (roof[k] ? 0 : Math.min(1, Math.max(0, (dsm[k] - dtm[k] - 1.5) / 2))));
   let ytop = -Infinity;
   for (let k = 0; k < N; k++) if (dsm[k] > ytop) ytop = dsm[k];
   return {
@@ -586,5 +611,5 @@ function fitChunk({parts, cx, cz, C, M, R, V, minPts = 3, img, rules, edges}) {
   };
 }
 
-globalThis.SplatFit = {RULES, fitChunk, sheetColumns, pack, encodeQuat, toHalf, eig3, quatOf, sortByKey, nearestFill, boxFilter, surfaces, voxelMoments};
+globalThis.SplatFit = {RULES, fitChunk, fitTerrain, sheetColumns, pack, encodeQuat, toHalf, eig3, quatOf, sortByKey, nearestFill, boxFilter, surfaces, voxelMoments};
 })();

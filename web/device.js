@@ -14,6 +14,12 @@ const FEW_CORES = 2;
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;  // WebGL drawn by the CPU
 const STEPS = [[1000, 'high'], [1000, 'medium'], [500, 'medium'], [500, 'low'], [100, 'high']];  // best first
 
+/** The best scene that needs less than this one, for after it was too much: {size, detail}, or null at the lightest. */
+export function lighter(size, detail, sizes) {
+  const next = [...STEPS, [100, 'medium'], [100, 'low']].find(([s, d]) => sizes.includes(s) && s <= size && need(s, d) < need(size, detail));
+  return next ? {size: next[0], detail: next[1]} : null;
+}
+
 /** {memory: GB or undefined (only Chromium browsers tell, rounded, and only on https), cores, gpu: the
  *  renderer's name, or null without WebGL 2, platform}. */
 export function thisDevice() {
